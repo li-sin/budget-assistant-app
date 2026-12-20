@@ -1,5 +1,5 @@
 const Add = (() => {
-  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '📦', '🎬', '👗', '🏠', '💊', '📚', '🎁', '💻', '🔌', '🥄', '🔧'];
+  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '🎬', '👗', '🏠', '💊', '📚', '🎁', '📦', '💻', '🔌', '🥄', '🔧']   // 💻🔌🥄🔧 是 📦 底下的細分（CONFIG.CAT_SUB）;
 
   let _payer  = '🌟 Star';
   let _shared = '是';
@@ -90,7 +90,7 @@ const Add = (() => {
             <label class="field-label">類別</label>
             <div class="chip-row cat-chip-row" id="add-cat-chips">
               <button class="chip cat-chip active" data-cat="">✕</button>
-              ${CATEGORIES.map(c => `<button class="chip cat-chip" data-cat="${c}">${c}</button>`).join('')}
+              ${CATEGORIES.map(c => `<button class="chip cat-chip${catSubCls(c)}" data-cat="${c}">${c}</button>`).join('')}
             </div>
             <input type="hidden" id="add-cat" value="">
           </div>

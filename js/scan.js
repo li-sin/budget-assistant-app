@@ -1,5 +1,5 @@
 const Scan = (() => {
-  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '📦', '🎬', '👗', '🏠', '💊', '📚', '🎁', '💻', '🔌', '🥄', '🔧'];
+  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '🎬', '👗', '🏠', '💊', '📚', '🎁', '📦', '💻', '🔌', '🥄', '🔧']   // 💻🔌🥄🔧 是 📦 底下的細分（CONFIG.CAT_SUB）;
   const INVOICE_QUERY_URL = 'https://www.einvoice.nat.gov.tw/portal/btc/audit/btc601w/search';
   const IOS_SAFARI_QUERY_URL = `x-safari-${INVOICE_QUERY_URL}`;
   const ANDROID_CHROME_QUERY_URL = `intent://${INVOICE_QUERY_URL.replace(/^https?:\/\//, '')}#Intent;scheme=https;package=com.android.chrome;end`;
@@ -970,7 +970,7 @@ const Scan = (() => {
           <label class="field-label" style="margin-top:16px">類別</label>
           <div class="chip-row cat-chip-row" id="sconf-cat-chips">
             <button class="chip cat-chip active" data-cat="">✕</button>
-            ${CATEGORIES.map(c => `<button class="chip cat-chip" data-cat="${c}">${c}</button>`).join('')}
+            ${CATEGORIES.map(c => `<button class="chip cat-chip${catSubCls(c)}" data-cat="${c}">${c}</button>`).join('')}
           </div>
           <input type="hidden" id="sconf-cat" value="">
 

@@ -1,5 +1,7 @@
 const CONFIG = {
-  APP_VERSION: '3.25.2',
+  APP_VERSION: '3.25.3',
+  // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
+  CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
   CLIENT_ID: '320535010458-j5ud52freto8277f0qp0lr4919b86br4.apps.googleusercontent.com',
   SHEET_ID: '1T2G8leVwJ8EES1GzEcL1bD_NLHe46ylmPPijc-VoKmo',
   SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly',
@@ -47,3 +49,23 @@ const CONFIG = {
     },
   ],
 };
+
+// ── 📦 細分類：按鈕列平常收起，點 📦 才展開；下拉選單縮排在 📦 底下 ──
+//   按鈕加 catSubCls(c)；CSS 把「父層沒 .cat-open、自己也沒選中」的 .cat-sub 藏起來
+//   快速選盤（.cat-pick-grid，點了就存）：還沒展開時點 📦 只展開不存，再點一次才選 📦
+const catSubCls   = c => CONFIG.CAT_SUB.includes(c) ? ' cat-sub' : '';
+const catOptLabel = c => CONFIG.CAT_SUB.includes(c) ? `　└ ${c}` : (c || '（未分類）');
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-cat]');
+  const box = btn?.parentElement;
+  if (!box || !box.querySelector('.cat-sub')) return;
+  const cat = btn.dataset.cat;
+  if (cat === '📦' && box.classList.contains('cat-pick-grid') && !box.classList.contains('cat-open')) {
+    box.classList.add('cat-open');
+    e.stopPropagation();
+    e.preventDefault();
+    return;
+  }
+  if (cat === '📦' || CONFIG.CAT_SUB.includes(cat)) box.classList.add('cat-open');
+  else box.classList.remove('cat-open');
+}, true);

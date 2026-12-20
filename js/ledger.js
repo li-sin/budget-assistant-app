@@ -1,5 +1,5 @@
 const Ledger = (() => {
-  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '📦', '🎬', '👗', '🏠', '💊', '📚', '🎁', '💻', '🔌', '🥄', '🔧'];
+  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '🎬', '👗', '🏠', '💊', '📚', '🎁', '📦', '💻', '🔌', '🥄', '🔧']   // 💻🔌🥄🔧 是 📦 底下的細分（CONFIG.CAT_SUB）;
   const UNCAT = '✘';   // 未分類的顯示標籤 + 篩選 sentinel（與統計 tab 一致；空 category 對應此值；深色 x，跟隨文字色）
   const SHARED_OPTS = ['是', '否', '部分', '-', 'x'];
   const ITEM_ATTR_OPTS = ['🌟 Sin', '🐨 Bear', '共用', '部分'];
@@ -1068,7 +1068,7 @@ const Ledger = (() => {
   function _openCatPicker(row) {
     const cur = row.category || '';
     const grid = CATEGORIES.map(c =>
-      `<button class="cat-pick-btn${cur === c ? ' active' : ''}" data-cat="${c}">${c}</button>`
+      `<button class="cat-pick-btn${catSubCls(c)}${cur === c ? ' active' : ''}" data-cat="${c}">${c}</button>`
     ).join('');
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -1120,7 +1120,7 @@ const Ledger = (() => {
     listItem.classList.add('row-editing');
 
     const catOpts = ['', ...CATEGORIES].map(c =>
-      `<option value="${c}" ${(row.category || '') === c ? 'selected' : ''}>${c || '（未分類）'}</option>`
+      `<option value="${c}" ${(row.category || '') === c ? 'selected' : ''}>${catOptLabel(c)}</option>`
     ).join('');
 
     const sharedChips = SHARED_OPTS.map(v =>
@@ -1315,7 +1315,7 @@ const Ledger = (() => {
 
     // 可編輯版
     const catOpts = ['', ...CATEGORIES].map(c =>
-      `<option value="${c}" ${invRow.category === c ? 'selected' : ''}>${c || '（未分類）'}</option>`
+      `<option value="${c}" ${invRow.category === c ? 'selected' : ''}>${catOptLabel(c)}</option>`
     ).join('');
 
     const sharedChips = SHARED_OPTS.map(v =>
@@ -2045,7 +2045,7 @@ const Ledger = (() => {
           <label class="field-label">類別</label>
           <select id="edit-cat" class="field-input cat-select">
             <option value="">（未分類）</option>
-            ${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+            ${CATEGORIES.map(c => `<option value="${c}">${catOptLabel(c)}</option>`).join('')}
           </select>
 
           <label class="field-label">負責人</label>
@@ -2207,7 +2207,7 @@ const Ledger = (() => {
           <label class="field-label">類別</label>
           <select id="inv-sub-cat" class="field-input cat-select">
             <option value="">（未分類）</option>
-            ${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+            ${CATEGORIES.map(c => `<option value="${c}">${catOptLabel(c)}</option>`).join('')}
           </select>
           <label class="field-label">負責人</label>
           <div class="chip-row" id="inv-sub-payer-chips"></div>
@@ -2386,7 +2386,7 @@ const Ledger = (() => {
           <label class="field-label">類別</label>
           <select id="cc-sub-cat" class="field-input cat-select">
             <option value="">（未分類）</option>
-            ${CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+            ${CATEGORIES.map(c => `<option value="${c}">${catOptLabel(c)}</option>`).join('')}
           </select>
           <label class="field-label">是否共用</label>
           <div class="chip-row" id="cc-sub-shared-chips">

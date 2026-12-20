@@ -10,7 +10,7 @@ const Pending = (() => {
     return Auth.getEmail() === CONFIG.EMAIL_WHITELIST[0];
   }
 
-  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '📦', '🎬', '👗', '🏠', '💊', '📚', '🎁', '💻', '🔌', '🥄', '🔧'];
+  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '🎬', '👗', '🏠', '💊', '📚', '🎁', '📦', '💻', '🔌', '🥄', '🔧']   // 💻🔌🥄🔧 是 📦 底下的細分（CONFIG.CAT_SUB）;
   const APP_INVOICE_CARRIERS = new Set(['掃描發票', '手查發票']);
   const _isAppInvoiceCarrier = carrier => APP_INVOICE_CARRIERS.has(carrier);
   const _sourceFromCarrier = carrier => _isAppInvoiceCarrier(carrier) ? carrier : '發票';
@@ -563,7 +563,7 @@ const Pending = (() => {
     const inv = item.inv;
     const cur = inv.category || '';
     const grid = CATEGORIES.map(c =>
-      `<button class="cat-pick-btn${cur === c ? ' active' : ''}" data-cat="${c}">${c}</button>`
+      `<button class="cat-pick-btn${catSubCls(c)}${cur === c ? ' active' : ''}" data-cat="${c}">${c}</button>`
     ).join('');
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -1194,7 +1194,7 @@ const Pending = (() => {
         ${prefillHint}
         <label class="field-label">類別</label>
         <div class="chip-row" id="cc-cat-chips" style="margin-bottom:12px">
-          ${CATEGORIES.map(c => `<button class="chip${selectedCat === c ? ' active' : ''}" data-cat="${c}">${c}</button>`).join('')}
+          ${CATEGORIES.map(c => `<button class="chip${catSubCls(c)}${selectedCat === c ? ' active' : ''}" data-cat="${c}">${c}</button>`).join('')}
         </div>
         <label class="field-label">是否共用</label>
         <div class="chip-row" id="cc-shared-chips" style="margin-bottom:12px">
@@ -1481,7 +1481,7 @@ const Pending = (() => {
       const catHtml = `
         <label class="field-label">類別</label>
         <div class="chip-row" id="inv-cat-chips" style="margin-bottom:12px">
-          ${CATEGORIES.map(c => `<button class="chip${selectedCat === c ? ' active' : ''}" data-cat="${c}">${c}</button>`).join('')}
+          ${CATEGORIES.map(c => `<button class="chip${catSubCls(c)}${selectedCat === c ? ' active' : ''}" data-cat="${c}">${c}</button>`).join('')}
         </div>`;
       document.getElementById('pending-modal-body').innerHTML = `
         <p class="list-item-sub" style="margin-bottom:4px">${inv.date}　${_fmt(inv.amount)}</p>

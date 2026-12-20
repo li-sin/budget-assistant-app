@@ -181,6 +181,9 @@
 .cat-pick-btn { font-size: 26px; padding: 10px 0; background: var(--divider); border: 2px solid transparent; border-radius: 12px; cursor: pointer; font-family: var(--font); }
 .cat-pick-btn.active { border-color: var(--teal); }
 .cat-pick-btn:disabled { opacity: 0.5; }
+/* 📦 細分類：平常收起，父層 .cat-open 或自己選中才顯示；虛線框表示是 📦 底下的（config.js catSubCls） */
+:not(.cat-open) > .cat-sub:not(.active) { display: none; }
+.chip.cat-sub, .cat-pick-btn.cat-sub { outline: 1px dashed var(--text-sub); outline-offset: -3px; }
 .items-save-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0 4px; }
 @keyframes highlight-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
 .highlight-overlay {

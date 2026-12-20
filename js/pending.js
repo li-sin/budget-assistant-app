@@ -1124,8 +1124,9 @@ const Pending = (() => {
       && (p.requires || []).every(r => s.includes(r))) || null;
   }
   // 依 who 分堆：品項＋選了的加購；打折（scaleOf）算給被打折那項的人
-  function _presetParts(preset, addonOn) {
-    const p = { Sin: 0, Bear: 0, half: 0, larger: 0 };
+  //   extra：各自多加購的金額（2026-12-20 Sin：加料想自己填是誰加的），算進那個人
+  function _presetParts(preset, addonOn, extra) {
+    const p = { Sin: extra?.Sin || 0, Bear: extra?.Bear || 0, half: 0, larger: 0 };
     preset.items.forEach(it => { p[it.who] += it.price; });
     preset.addons.forEach((a, i) => {
       if (!addonOn[i]) return;
@@ -1143,8 +1144,8 @@ const Pending = (() => {
 
   // Bear 負擔：Bear 的＋平分的一半；larger 算給目前比較多的人；fees:'half' 再加外送費等的一半。
   //   有小數時 Sin 無條件捨去、零頭算 Bear（同共用對分規則）
-  function _presetBear(preset, addonOn, amount) {
-    const p = _presetParts(preset, addonOn);
+  function _presetBear(preset, addonOn, amount, extra) {
+    const p = _presetParts(preset, addonOn, extra);
     let bear = p.Bear + p.half / 2;
     const sin = p.Sin + p.half / 2;
     if (bear > sin) bear += p.larger;
@@ -1173,7 +1174,10 @@ const Pending = (() => {
     let selectedInv = null;
     const SHARED_OPTS = ['是', '否', '部分', '-', 'x'];
     // 金額符合兩人常點的組合才自動選「部分」；一個人吃（$176）或 Uber Eats 價不同的訂單不預選，免得 Bear 被算 155
-    const presetMatched = preset && !preset.fees && _presetTotal(preset, addonOn) === cc.amount;
+    //   外送版（fees）刷卡達 pairMin 就當兩人份自動選（2026-12-20 Sin），一個人吃的金額不到
+    const presetMatched = preset && (preset.fees
+      ? !!preset.pairMin && cc.amount >= preset.pairMin
+      : _presetTotal(preset, addonOn) === cc.amount);
     let selectedShared = cc.shared || (presetMatched ? '部分' : '');   // CC 下載時若已自動填，預選供 double check
     let selectedCat    = cc.category || preset?.category || '';  // 類別：下載時 _lookupCategory 可能已自動填
     document.getElementById('pending-modal-title').textContent = `🔵 ${cc.shop}`;
@@ -1219,6 +1223,10 @@ const Pending = (() => {
             <div class="chip-row cc-preset-addons">
               ${preset.addons.map((a, i) => `<button type="button" class="chip cc-preset-addon${addonOn[i] ? ' active' : ''}" data-i="${i}">${a.icon} ${a.name}${a.scaleOf ? '' : ` +${_fmt(a.price)}`}</button>`).join('')}
             </div>
+            <div class="cc-delivery-row"><span>🌟 Sin 加購</span>
+              <div class="amount-wrap"><span class="amount-prefix">$</span><input type="number" id="cc-pre-sin" class="field-input amount-input" min="0" step="1" inputmode="decimal" placeholder="0" data-calc-label="🌟 Sin 多加購多少"></div></div>
+            <div class="cc-delivery-row"><span>🐨 Bear 加購</span>
+              <div class="amount-wrap"><span class="amount-prefix">$</span><input type="number" id="cc-pre-bear" class="field-input amount-input" min="0" step="1" inputmode="decimal" placeholder="0" data-calc-label="🐨 Bear 多加購多少"></div></div>
             <div class="cc-preset-check" id="cc-preset-check"></div>
             <div class="cc-preset-split" id="cc-preset-split"></div>
           </div>` : ''}
@@ -1368,9 +1376,11 @@ const Pending = (() => {
     if (preset) {
       const bearInput = document.getElementById('cc-bear');
       let bearEdited = false;   // 自己改過 Bear 金額後，按加購就不再蓋掉
-      bearInput.value = _presetBear(preset, addonOn, cc.amount);
+      const preSin = document.getElementById('cc-pre-sin'), preBear = document.getElementById('cc-pre-bear');
+      const extra = () => ({ Sin: parseFloat(preSin.value) || 0, Bear: parseFloat(preBear.value) || 0 });
+      bearInput.value = _presetBear(preset, addonOn, cc.amount, extra());
       const syncPreset = () => {
-        const expected = _presetTotal(preset, addonOn);
+        const expected = _presetTotal(preset, addonOn) + extra().Sin + extra().Bear;
         const diff = cc.amount - expected;
         const checkEl = document.getElementById('cc-preset-check');
         if (preset.fees === 'half') {
@@ -1396,7 +1406,14 @@ const Pending = (() => {
           // 同組（例如兩種味噌湯）只能選一個
           if (addonOn[i] && preset.addons[i].group) preset.addons.forEach((a, j) => { if (j !== i && a.group === preset.addons[i].group) addonOn[j] = false; });
           document.querySelectorAll('.cc-preset-addon').forEach(b => b.classList.toggle('active', !!addonOn[parseInt(b.dataset.i, 10)]));
-          if (!bearEdited) bearInput.value = _presetBear(preset, addonOn, cc.amount);
+          if (!bearEdited) bearInput.value = _presetBear(preset, addonOn, cc.amount, extra());
+          syncPreset();
+        });
+      });
+      [preSin, preBear].forEach(el => {
+        Calculator.attach(el);
+        el.addEventListener('input', () => {
+          if (!bearEdited) bearInput.value = _presetBear(preset, addonOn, cc.amount, extra());
           syncPreset();
         });
       });

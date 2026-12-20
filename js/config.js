@@ -1,5 +1,5 @@
 const CONFIG = {
-  APP_VERSION: '3.25.3',
+  APP_VERSION: '3.25.4',
   // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
   CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
   CLIENT_ID: '320535010458-j5ud52freto8277f0qp0lr4919b86br4.apps.googleusercontent.com',
@@ -35,6 +35,7 @@ const CONFIG = {
   SHOP_PRESETS: [
     {
       match: ['ounuo', 'onopoke', 'onepoke'], requires: ['優步'], name: 'One Poké（Uber Eats）', category: '🍴', fees: 'half',
+      pairMin: 300,   // 刷卡 ≥ 300 當兩人份、自動選「部分」（一個人吃約 250；2026-12-20 Sin）
       items:  [{ who: 'Sin', icon: '🍣', name: '鮭魚', price: 240 }, { who: 'Bear', icon: '🐟', name: '鮪魚', price: 215 }],
       addons: [
         // Uber Eats 的味噌湯固定買一送一、兩碗共 45（2026-11-08 Sin）：只有 Bear 喝算 Bear，兩人都喝就平分

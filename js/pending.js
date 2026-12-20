@@ -42,7 +42,7 @@ const Pending = (() => {
   const _platformDayRange = key => key.includes('蝦皮') ? 10 : 3;
 
   // 🔵 信用卡待填 → 可連結的現有發票候選（CC 驅動，與 scan_cc_dup 反向）
-  //   發票須已填是否共用（已匯入或還沒匯入都算）、未被其他 CC 連走（linkedInvNums 去重，一張發票只能連一次）
+  //   發票須已填是否共用（已匯入或還沒匯入都算；蝦皮發票還沒填也算）、未被其他 CC 連走（linkedInvNums 去重，一張發票只能連一次）
   //     · 2026-12-20 Sin：先填發票、還沒匯入就去填信用卡，原本列不出來 → 填完被當成疑似重複
   //   日期分兩種：
   //     · 實體店（非平台）＝雙向 ±3 天（2026-12-20 Sin：電信續約先扣款後開票，中華電信 11/18 刷、11/21 開）
@@ -57,8 +57,10 @@ const Pending = (() => {
     const out = invoices.filter(inv => {
       if (!inv.invNum) return false;
       if (inv.status === '作廢') return false;
-      if (!inv.shared || inv.shared === 'x') return false;
+      if (inv.shared === 'x') return false;
       if (linkedInvNums.has(inv.invNum)) return false;
+      // 蝦皮發票還沒填也列（2026-12-20 Sin：先填刷卡時也要連得到；連了刷卡跳過，發票之後照常填、匯入）
+      if (!inv.shared && !/蝦皮/.test(`${inv.note || ''} ${inv.shop || ''}`)) return false;
 
       const invDay = _dayNum(inv.date);
       if (invDay === null) return false;
@@ -85,6 +87,14 @@ const Pending = (() => {
 
   function _fmt(n) {
     return '$' + Math.abs(n).toLocaleString('zh-TW');
+  }
+
+  // 連結清單：刷卡跟發票差多少（2026-12-21 Sin：差額要一眼看得出來）
+  function _diffTag(d) {
+    d = Math.round(d);
+    const st = 'display:block;font-size:11px;font-weight:400;margin-top:2px;';
+    if (!d) return `<span style="${st}color:#27AE60">金額相同</span>`;
+    return `<span style="${st}color:#E67E22">刷卡${d > 0 ? '多' : '少'} ${_fmt(d)}</span>`;
   }
   // 刷退是負數，_fmt 取絕對值會把負號吃掉；不動 _fmt（其他呼叫端都靠它去號）
   function _fmtSigned(n) { return (n < 0 ? '−' : '') + _fmt(n); }
@@ -195,11 +205,15 @@ const Pending = (() => {
     // 🔵 信用卡待填：H欄空 + K欄非✓
     //   外送：月度帳本有同店名、同金額的舊帳 → 帶入最近那筆的分帳讓使用者確認（2026-12-20 Sin：常點的都差不多）
     //   金額不一樣但差 30 元內 → 列出來讓使用者挑（Sin：顯示當時怎麼分）
+    //   發票匯入、有連刷卡的外送帳（項目是發票店名，如徠品饌堂）→ 用連結那筆刷卡的店名歸類（2026-12-21 Sin）
+    const ccShopOfInv = new Map();
+    ccAllRows.forEach(cc => { if (cc.matched) ccShopOfInv.set(cc.matched, cc.shop); });
     const pastByShop = new Map();
     monthlyRaw.forEach(r => {
-      if (!_isDeliveryShop(r.item) || !['是', '否', '部分', '-'].includes(r.shared) || r.amount <= 0) return;
-      if (!pastByShop.has(r.item)) pastByShop.set(r.item, []);
-      pastByShop.get(r.item).push({ ...r, ate: _deliveryTagOf(r.note) });
+      const shop = _isDeliveryShop(r.item) ? r.item : (ccShopOfInv.get(r.sourceLink) || '');
+      if (!_isDeliveryShop(shop) || !['是', '否', '部分', '-'].includes(r.shared) || r.amount <= 0) return;
+      if (!pastByShop.has(shop)) pastByShop.set(shop, []);
+      pastByShop.get(shop).push({ ...r, ate: _deliveryTagOf(r.note) });
     });
     const _pastFor = cc => {
       const rows = pastByShop.get(cc.shop) || [];
@@ -215,7 +229,8 @@ const Pending = (() => {
         label: '信用卡待填',
         color: '#4B9FE1',
         cc,
-        invCandidates: _invCandidatesForCC(cc, invoices, linkedInvNums, platformMap),
+        invCandidates: _invCandidatesForCC(cc, invoices, linkedInvNums, platformMap)
+          .map(inv => ({ ...inv, platform: !!_platformKeyOf(inv, platformMap), invItems: items.filter(it => it.invNum === inv.invNum) })),
         past: _isDeliveryShop(cc.shop) ? _pastFor(cc) : { exact: null, near: [] },
       });
     });
@@ -234,43 +249,8 @@ const Pending = (() => {
         });
       });
 
-    // 🟤 平台待配對：App 發票備註含平台關鍵字 + 尚未匯入月度帳本（等待 CC 配對）
-    invoices
-      .filter(inv =>
-        _isAppInvoiceCarrier(inv.carrier) &&
-        inv.imported !== 'TRUE' &&
-        inv.shared !== 'x' && inv.shared !== '' &&
-        CONFIG.CC_PAY_KEYWORDS.some(kw => inv.note.toLowerCase().includes(kw.toLowerCase()))
-      )
-      .forEach(inv => {
-        const platformKey = Object.keys(platformMap).find(
-          p => inv.note.toLowerCase().includes(p.toLowerCase())
-        ) || CONFIG.CC_PAY_KEYWORDS.find(
-          kw => inv.note.toLowerCase().includes(kw.toLowerCase())
-        ) || '';
-
-        const merchants = platformMap[platformKey] || [];
-        const invDate   = new Date(inv.date);
-        const candidates = ccAllRows
-          .filter(cc => {
-            if (cc.shared === 'x' || cc.matched) return false;
-            const diff = Math.abs((invDate - new Date(cc.txDate)) / 86400000);
-            return diff <= 3 && merchants.some(m => cc.shop.includes(m));
-          })
-          .sort((a, b) =>
-            Math.abs(new Date(a.txDate) - invDate) - Math.abs(new Date(b.txDate) - invDate)
-          );
-
-        result.push({
-          type: 'platform_unlinked',
-          label: '平台待配對',
-          color: '#E17055',
-          inv,
-          invItems: items.filter(it => it.invNum === inv.invNum),
-          platformKey,
-          candidates,
-        });
-      });
+    // 🟤 平台待配對：2026-12-21 拿掉（公式做法）。Uber／蝦皮發票填好就匯入，刷卡端「🔗 連結發票」或下面的掃描/CC配對連起來，
+    //   帳本金額公式自動換成刷卡金額。_renderPlatformUnlinked 留著不再被叫到。
 
     // 🔗 掃描/CC配對：已匯入發票尚未連結 CC → 列候選讓使用者選（發票驅動）
     //   發票已被某 CC 連結（已配對完成）→ 排除，不再偵測
@@ -1303,7 +1283,7 @@ const Pending = (() => {
       </div>
       <div id="cc-link-pane" class="hidden">
         <p class="list-item-sub" style="margin:0 0 8px;font-size:12px;opacity:.75">
-          這筆刷卡對應下面哪張發票？外送／蝦皮的金額本來就會差運費，照商家與日期認即可。
+          這筆刷卡對應下面哪張發票？外送／蝦皮的金額可能差運費，照商家、日期和品名認。
         </p>
         <div id="cc-inv-list">
           ${cands.map((inv, i) => `
@@ -1311,13 +1291,21 @@ const Pending = (() => {
               <div class="list-item-body">
                 <div class="list-item-title">${inv.shop || inv.invNum}${
                   inv.shared ? ` <span class="tag-shared">${inv.shared}</span>` : ''}</div>
-                <div class="list-item-sub">${inv.date}　${inv.invNum}　${_carrierLabel(inv.carrier)}${inv.imported === 'TRUE' ? '' : '　（還沒匯入）'}</div>
+                <div class="list-item-sub">${inv.date}　${inv.invNum}　${_carrierLabel(inv.carrier)}${inv.imported === 'TRUE' ? '' : (inv.shared ? '　（還沒匯入）' : '　（還沒填）')}</div>
+                ${(inv.invItems || []).length ? `<div class="list-item-sub" style="font-size:12px">${inv.invItems.map(it => it.itemName).join('、')}</div>` : ''}
               </div>
-              <div class="list-item-right amount-expense">${_fmt(inv.amount)}</div>
+              <div class="list-item-right amount-expense">${_fmt(inv.amount)}${_diffTag(cc.amount - inv.amount)}</div>
             </div>`).join('')}
         </div>
+        <div id="cc-rebate" class="hidden" style="margin-top:8px">
+          <label class="field-label" id="cc-rebate-label"></label>
+          <div class="chip-row" id="cc-rebate-chips">
+            <button class="chip active" data-v="half">平分</button>
+            <button class="chip" data-v="sin">Sin 的</button>
+          </div>
+        </div>
         <p style="color:#8E8E93;font-size:13px;margin-top:8px">
-          連結後這筆刷卡標為「x 跳過」並記下發票號碼，月度帳本不會多一列。
+          連結後這筆刷卡跳過，帳本記發票那筆；金額會自動改成刷卡金額，差額照發票的共用選項分。
         </p>
       </div>
       <p id="cc-error" class="add-error hidden"></p>
@@ -1350,15 +1338,29 @@ const Pending = (() => {
         row.classList.add('active');
         selectedInv = cands[parseInt(row.dataset.i)];
         document.getElementById('cc-link-confirm').disabled = false;
+        // 刷卡比發票少（紅利折抵）→ 選平分或 Sin 的；「-」本來就全算 Sin，不用選
+        const less = Math.round(selectedInv.amount - cc.amount);
+        const showRebate = less > 0 && selectedInv.shared !== '-';
+        document.getElementById('cc-rebate').classList.toggle('hidden', !showRebate);
+        if (showRebate) {
+          document.getElementById('cc-rebate-label').textContent = `刷卡比發票少 ${_fmt(less)}（紅利折抵），怎麼分？`;
+          const cur = (selectedInv.note || '').includes(CONFIG.REBATE_SIN_TAG) ? 'sin' : 'half';
+          document.querySelectorAll('#cc-rebate-chips .chip').forEach(b => b.classList.toggle('active', b.dataset.v === cur));
+        }
       });
     });
+    document.querySelectorAll('#cc-rebate-chips .chip').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('#cc-rebate-chips .chip').forEach(b => b.classList.toggle('active', b === btn));
+    }));
 
     // 有金額完全一樣的發票就預設開「🔗 連結發票」，只有一張就先選好（2026-12-20 Sin：預設自己填容易沒看到）
-    //   外送／蝦皮的候選只比商家、金額本來就不同，一筆發票會同時出現在好幾筆刷卡 → 不預設，免得連錯
+    //   外送／蝦皮：2026-12-21 起發票填好就匯入，刷卡不連就會記兩次 → 有候選也預設開連結，但只有一張才先選
     const exact = cands.map((inv, i) => ({ inv, i })).filter(x => x.inv.amount === cc.amount);
-    if (exact.length) {
+    const platformCands = cands.filter(inv => inv.platform);
+    if (exact.length || platformCands.length) {
       document.querySelector('#cc-mode-chips .chip[data-mode="link"]').click();
       if (exact.length === 1) document.querySelector(`.cc-inv-item[data-i="${exact[0].i}"]`).click();
+      else if (!exact.length && cands.length === 1) document.querySelector('.cc-inv-item[data-i="0"]').click();
     }
 
     document.getElementById('cc-link-confirm').addEventListener('click', async () => {
@@ -1373,6 +1375,16 @@ const Pending = (() => {
       btn.textContent = '連結中…';
       try {
         await Sheets.linkCCToInvoice(cc.rowIndex, selectedInv.invNum, selectedInv.rowIndex);
+        // 紅利折抵選「Sin 的」→ 發票備註加標記，帳本公式看到就把折抵全算 Sin
+        if (!document.getElementById('cc-rebate').classList.contains('hidden')) {
+          const wantSin = document.querySelector('#cc-rebate-chips .chip.active')?.dataset.v === 'sin';
+          const note = selectedInv.note || '';
+          const has = note.includes(CONFIG.REBATE_SIN_TAG);
+          if (wantSin !== has) {
+            const next = wantSin ? `${note} ${CONFIG.REBATE_SIN_TAG}`.trim() : note.replace(CONFIG.REBATE_SIN_TAG, '').replace(/\s{2,}/g, ' ').trim();
+            await Sheets.updateInvoiceFields(selectedInv.rowIndex, { note: next });
+          }
+        }
         _saveClose();
         await _reload();
       } catch (e) {

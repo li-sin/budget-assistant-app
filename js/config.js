@@ -1,7 +1,9 @@
 const CONFIG = {
-  APP_VERSION: '3.25.6',
+  APP_VERSION: '3.25.7',
   // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
   CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
+  // 紅利折抵算 Sin 的標記（發票備註；帳本公式 sheets.js _invRowFormulas 看它）
+  REBATE_SIN_TAG: '[折抵算Sin]',
   CLIENT_ID: '320535010458-j5ud52freto8277f0qp0lr4919b86br4.apps.googleusercontent.com',
   SHEET_ID: '1T2G8leVwJ8EES1GzEcL1bD_NLHe46ylmPPijc-VoKmo',
   SCOPES: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly',

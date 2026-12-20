@@ -665,6 +665,27 @@ const Sheets = (() => {
   // ── 發票來源匯入月度帳本 ────────────────────────────
   // 有 invNum 時寫 VLOOKUP 公式（C/E/G/H），發票明細改動後月度帳本自動同步。
   // 無 invNum 時寫靜態值，G/H 沿用 ensure_capacity 的 buffer 公式。
+  // ── 月度帳本「發票列」公式（App 匯入、平台連結、Python import_to_monthly.py 三處同一套）──
+  //   2026-12-21 Sin 定（公式做法）：發票只要連了刷卡，金額一律用刷卡金額（多＝運費、少＝紅利折抵）；
+  //   分帳照發票：是＝平分、否＝Bear、-＝Sin、部分＝發票 Bear 負擔＋差額一半。零頭都算 Bear（INT 往下取）。
+  //   刷卡比發票少時預設平分；發票備註有 [折抵算Sin] → 折抵全算 Sin（Bear 照原價）。
+  //   舊公式是「刷卡 > 發票+1 才用刷卡金額」、ROUND 四捨五入，舊列不改。
+  const REBATE_SIN_TAG = CONFIG.REBATE_SIN_TAG;
+  function _invRowFormulas(r) {
+    const inv = `'${CONFIG.TABS.INVOICE}'`, cc = `'${CONFIG.TABS.CC}'`;
+    const IA  = `IFERROR(VLOOKUP(K${r},${inv}!$C:$E,3,0),0)`;
+    const M   = `MATCH(K${r},${cc}!$I:$I,0)`;
+    const sinR = `AND(C${r}<${IA},ISNUMBER(SEARCH("${REBATE_SIN_TAG}",IFERROR(VLOOKUP(K${r},${inv}!$C:$I,7,0),""))))`;
+    const d   = `(C${r}-${IA})`;
+    return {
+      cFormula: `=IFERROR(IF(ISNUMBER(${M}),INDEX(${cc}!$E:$E,${M}),IFERROR(VLOOKUP(K${r},${inv}!$C:$E,3,0),"")),"")`,
+      eFormula: `=IFERROR(VLOOKUP(K${r},${inv}!$C:$H,6,0),"")`,
+      gFormula: `=IFERROR(IF(C${r}="","",C${r}-H${r}),"")`,
+      // 「否」＝代墊，要看 D 欄付款人：Bear 付→H=0
+      hFormula: `=IFERROR(IF(E${r}="是",IF(${sinR},${IA}-INT(${IA}/2),C${r}-INT(C${r}/2)),IF(E${r}="否",IF(D${r}="🐨 Bear",0,IF(${sinR},${IA},C${r})),IF(E${r}="-",0,IF(E${r}="部分",IFERROR(VLOOKUP(K${r},${inv}!$C:$K,9,0),0)+IF(${sinR},0,${d}-INT(${d}/2)),0)))),"")`,
+    };
+  }
+
   async function appendMonthlyFromInvoice({ date, shop, amount, shared, category, note = '', invNum, invRowIndex, source = '發票', payer = '🌟 Star' }) {
     const now        = new Date();
     const importedAt = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
@@ -681,13 +702,7 @@ const Sheets = (() => {
     const ccSheet  = CONFIG.TABS.CC;
     const batchData = [];
     if (invNum) {
-      // C：CC 金額 > 発票金額+1（外送費）→ 用 CC 金額，否則用発票金額
-      const cFormula = `=IFERROR(IF(ISNUMBER(MATCH(K${nextRow},'${ccSheet}'!$I:$I,0)),IF(INDEX('${ccSheet}'!$E:$E,MATCH(K${nextRow},'${ccSheet}'!$I:$I,0))>IFERROR(VLOOKUP(K${nextRow},'${invSheet}'!$C:$E,3,0),0)+1,INDEX('${ccSheet}'!$E:$E,MATCH(K${nextRow},'${ccSheet}'!$I:$I,0)),IFERROR(VLOOKUP(K${nextRow},'${invSheet}'!$C:$E,3,0),"")),IFERROR(VLOOKUP(K${nextRow},'${invSheet}'!$C:$E,3,0),"")),"")`;
-      const eFormula = `=IFERROR(VLOOKUP(K${nextRow},'${invSheet}'!$C:$H,6,0),"")`;
-      const gFormula = `=IFERROR(IF(C${nextRow}="","",C${nextRow}-H${nextRow}),"")`;
-      // H：依月度帳本 C（正確總金額）與 E（是否共用）計算
-      // 「否」＝代墊，要看 D 欄付款人：Bear 付→Bear 代墊 Sin，H=0（與 ensure_capacity.py buffer 公式一致）
-      const hFormula = `=IFERROR(IF(E${nextRow}="是",ROUND(C${nextRow}/2,0),IF(E${nextRow}="否",IF(D${nextRow}="🐨 Bear",0,C${nextRow}),IF(E${nextRow}="-",0,IF(E${nextRow}="部分",IFERROR(VLOOKUP(K${nextRow},'${invSheet}'!$C:$K,9,0),0)+ROUND((C${nextRow}-IFERROR(VLOOKUP(K${nextRow},'${invSheet}'!$C:$E,3,0),0))/2,0),0)))),"")`;
+      const { cFormula, eFormula, gFormula, hFormula } = _invRowFormulas(nextRow);
 
       batchData.push(
         { range: `${tab}!A${nextRow}:F${nextRow}`, values: [[date, shop, cFormula, payer || '🌟 Star', eFormula, category]] },
@@ -953,7 +968,8 @@ const Sheets = (() => {
       if (!['是','否','部分','-'].includes(r[7])) continue;
       if (!r[6]) continue;
       if (r[9] === 'TRUE' || r[9] === 'True') continue;
-      if (CONFIG.CC_PAY_KEYWORDS.some(kw => (r[8] || '').toLowerCase().includes(kw.toLowerCase()))) continue;
+      // 2026-12-21 公式做法：Uber／蝦皮發票不再等平台待配對，填好就匯入；
+      //   帳本金額是公式，之後連上刷卡會自動改成刷卡金額（含外送費／折抵）
       if (!date.startsWith(ym)) continue;
       if (r[7] === '部分') {
         const its = itemMap[r[2]] || [];
@@ -972,8 +988,10 @@ const Sheets = (() => {
       const payer = PayerTag.payerOf(r[8]);
       const coupon = r[7] !== '部分' ? CouponTag.of(r[8]) : 0;   // 我的優惠券：主列記原價，另記 −折抵算 Sin
       const paid = parseFloat(r[4]) || 0;
-      invMonthlyRows.push([date, r[3]||'', coupon ? paid + coupon : (r[4]||'0'), payer, r[7], r[6]||'', CouponTag.strip(r[8]), '發票', link, importedAt]);
-      if (coupon) invMonthlyRows.push([date, r[3]||'', -coupon, payer, '-', r[6]||'', CouponTag.rowNote(paid, coupon), '手動記帳', '', importedAt]);
+      // 有發票號碼 → 寫公式（與 Python import_to_monthly.py 一致，2026-12-21）；f＝之後依列號補公式
+      invMonthlyRows.push({ f: !!r[2], coupon, paid,
+        row: [date, r[3]||'', coupon ? paid + coupon : (r[4]||'0'), payer, r[7], r[6]||'', CouponTag.strip(r[8]), '發票', link, importedAt] });
+      if (coupon) invMonthlyRows.push({ f: false, row: [date, r[3]||'', -coupon, payer, '-', r[6]||'', CouponTag.rowNote(paid, coupon), '手動記帳', '', importedAt] });
       invMarkRanges.push({ range: `${CONFIG.TABS.INVOICE}!J${rowIndex}`, values: [[true]] });
     }
     if (invMonthlyRows.length) {
@@ -981,10 +999,21 @@ const Sheets = (() => {
       const next = (colA.values || []).length + 1;
       const tab = CONFIG.TABS.MONTHLY;
       const end = next + invMonthlyRows.length - 1;
-      await _batchUpdate([
-        { range: `${tab}!A${next}:F${end}`, values: invMonthlyRows.map(r => r.slice(0, 6)) },
-        { range: `${tab}!I${next}:L${end}`, values: invMonthlyRows.map(r => r.slice(6)) },
-      ]);
+      await _ensureRowCapacity(tab, end);
+      const rowsOut = invMonthlyRows.map((o, i) => {
+        if (!o.f) return { r: o.row, gh: null };
+        const fm = _invRowFormulas(next + i);
+        const r = [...o.row];
+        r[2] = o.coupon ? o.row[2] : fm.cFormula;   // 有優惠券：C 記原價（同 Python）
+        r[4] = fm.eFormula;
+        return { r, gh: [fm.gFormula, fm.hFormula] };
+      });
+      const data = [
+        { range: `${tab}!A${next}:F${end}`, values: rowsOut.map(o => o.r.slice(0, 6)) },
+        { range: `${tab}!I${next}:L${end}`, values: rowsOut.map(o => o.r.slice(6)) },
+      ];
+      rowsOut.forEach((o, i) => { if (o.gh) data.push({ range: `${tab}!G${next + i}:H${next + i}`, values: [o.gh] }); });
+      await _batchUpdate(data);
       await _batchUpdate(invMarkRanges);
       invalidateMonth(ym);
     }
@@ -1411,7 +1440,7 @@ const Sheets = (() => {
       const amt = parseFloat(String(r[4] || '').replace(/,/g, '')) || 0;
       const num = (r[2] || '').trim();
       if (!d || !amt || !num) return;
-      (r[5] === '作廢' ? voided : opened).push({ d, amt, num });
+      (r[5] === '作廢' ? voided : opened).push({ d, amt, num, shopee: (r[3] || '').includes('蝦皮') });
     });
     if (!opened.length && !voided.length) { log('→ 發票配對：無發票可比對'); return 0; }
 
@@ -1432,6 +1461,19 @@ const Sheets = (() => {
       const ccAmt = parseFloat(String(r[4] || '').replace(/,/g, '')) || 0;
       if (!ccD || !ccAmt) continue;
       const shop  = r[3] || '';
+      // 蝦皮例外（2026-12-20 Sin：蝦皮改用發票記帳）：只連蝦皮自己開的發票，
+      //   發票在刷卡後 0~10 天、金額差 ≤1、唯一才連；賣家自開的發票留給「🔗 連結發票」手動選
+      //   （試算 36 筆刷卡連上 15 筆、0 錯；放寬到所有賣家會把 181 連到飲料店發票）
+      if (/蝦皮/.test(shop)) {
+        const sc = opened.filter(inv => inv.shopee && !matchedInv.has(inv.num)
+          && (inv.d - ccD) / 86400000 >= 0 && (inv.d - ccD) / 86400000 <= 10 && Math.abs(ccAmt - inv.amt) <= 1);
+        if (sc.length === 1) {
+          updates.push({ range: `${CONFIG.TABS.CC}!I${rowNum}`, values: [[_dynamicInvoiceLink(sc[0].num)]] });
+          if (!(r[7] || '').trim()) updates.push({ range: `${CONFIG.TABS.CC}!H${rowNum}`, values: [['x']] });
+          matchedInv.add(sc[0].num);
+        }
+        continue;
+      }
       if (_isPlatformMerchant(shop)) continue;      // 根治①：平台訂單不自動金額配對
       // 根治③：收集所有符合的開立發票候選，唯一才連、多張留白
       const cands = opened.filter(inv =>

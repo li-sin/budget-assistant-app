@@ -1,5 +1,5 @@
 const CONFIG = {
-  APP_VERSION: '3.25.5',
+  APP_VERSION: '3.25.6',
   // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
   CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
   CLIENT_ID: '320535010458-j5ud52freto8277f0qp0lr4919b86br4.apps.googleusercontent.com',

@@ -1490,10 +1490,12 @@ const Pending = (() => {
       document.querySelectorAll('#cc-cat-chips .chip').forEach(b => b.classList.toggle('active', b.dataset.cat === selectedCat));
       _updatePartialUI();
       if (r.shared !== '部分') return;
-      if (isDelivery && r.ate) {
+      // 舊帳沒記各吃多少（v3.25.5 前的帳）→ 用當時兩人各負擔多少當各吃多少，金額差就是這次多的外送費（2026-12-20 Sin）
+      const ate = r.ate || (r.sinShare != null && r.bearShare != null ? { sin: r.sinShare, bear: r.bearShare } : null);
+      if (isDelivery && ate) {
         const sinEl = document.getElementById('cc-del-sin'), bearEl = document.getElementById('cc-del-bear');
-        bearEl.value = r.ate.bear;
-        sinEl.value = r.ate.sin;
+        bearEl.value = ate.bear;
+        sinEl.value = ate.sin;
         sinEl.dispatchEvent(new Event('input'));
       } else {
         const bearInput = document.getElementById('cc-bear');

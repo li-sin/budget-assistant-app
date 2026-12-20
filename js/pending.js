@@ -10,7 +10,7 @@ const Pending = (() => {
     return Auth.getEmail() === CONFIG.EMAIL_WHITELIST[0];
   }
 
-  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '📦', '🎬', '👗', '🏠', '💊', '📚', '🎁'];
+  const CATEGORIES = ['🍴', '🛒', '🧋', '⛽', '📦', '🎬', '👗', '🏠', '💊', '📚', '🎁', '💻', '🔌', '🥄', '🔧'];
   const APP_INVOICE_CARRIERS = new Set(['掃描發票', '手查發票']);
   const _isAppInvoiceCarrier = carrier => APP_INVOICE_CARRIERS.has(carrier);
   const _sourceFromCarrier = carrier => _isAppInvoiceCarrier(carrier) ? carrier : '發票';
@@ -42,9 +42,10 @@ const Pending = (() => {
   const _platformDayRange = key => key.includes('蝦皮') ? 10 : 3;
 
   // 🔵 信用卡待填 → 可連結的現有發票候選（CC 驅動，與 scan_cc_dup 反向）
-  //   發票須已匯入月度帳本、未被其他 CC 連走（linkedInvNums 去重，一張發票只能連一次）
+  //   發票須已填是否共用（已匯入或還沒匯入都算）、未被其他 CC 連走（linkedInvNums 去重，一張發票只能連一次）
+  //     · 2026-12-20 Sin：先填發票、還沒匯入就去填信用卡，原本列不出來 → 填完被當成疑似重複
   //   日期分兩種：
-  //     · 實體店（非平台）＝單向 0~+3 天，發票在消費當下開立，帳單不會比發票早到
+  //     · 實體店（非平台）＝雙向 ±3 天（2026-12-20 Sin：電信續約先扣款後開票，中華電信 11/18 刷、11/21 開）
   //     · 電商平台＝雙向 ±3（蝦皮 ±10），下單就扣款、出貨才開票，發票常晚於刷卡
   //       （實例：CC 07/21 樂購蝦皮 $215 對應發票 07-27 開立，晚 6 天）
   //   金額：平台不比（CC 含運費/服務費）改比平台商家名；非平台要求完全一致
@@ -54,7 +55,7 @@ const Pending = (() => {
     if (ccDay === null) return [];
 
     const out = invoices.filter(inv => {
-      if (inv.imported !== 'TRUE' || !inv.invNum) return false;
+      if (!inv.invNum) return false;
       if (inv.status === '作廢') return false;
       if (!inv.shared || inv.shared === 'x') return false;
       if (linkedInvNums.has(inv.invNum)) return false;
@@ -69,7 +70,7 @@ const Pending = (() => {
         const merchants = platformMap[platformKey] || [];
         return merchants.some(m => cc.shop.includes(m));
       }
-      if (diff < 0 || diff > 3) return false;
+      if (Math.abs(diff) > 3) return false;
       return cc.amount === inv.amount;
     });
 
@@ -1247,7 +1248,7 @@ const Pending = (() => {
               <div class="list-item-body">
                 <div class="list-item-title">${inv.shop || inv.invNum}${
                   inv.shared ? ` <span class="tag-shared">${inv.shared}</span>` : ''}</div>
-                <div class="list-item-sub">${inv.date}　${inv.invNum}　${_carrierLabel(inv.carrier)}</div>
+                <div class="list-item-sub">${inv.date}　${inv.invNum}　${_carrierLabel(inv.carrier)}${inv.imported === 'TRUE' ? '' : '　（還沒匯入）'}</div>
               </div>
               <div class="list-item-right amount-expense">${_fmt(inv.amount)}</div>
             </div>`).join('')}
@@ -1288,6 +1289,14 @@ const Pending = (() => {
         document.getElementById('cc-link-confirm').disabled = false;
       });
     });
+
+    // 有金額完全一樣的發票就預設開「🔗 連結發票」，只有一張就先選好（2026-12-20 Sin：預設自己填容易沒看到）
+    //   外送／蝦皮的候選只比商家、金額本來就不同，一筆發票會同時出現在好幾筆刷卡 → 不預設，免得連錯
+    const exact = cands.map((inv, i) => ({ inv, i })).filter(x => x.inv.amount === cc.amount);
+    if (exact.length) {
+      document.querySelector('#cc-mode-chips .chip[data-mode="link"]').click();
+      if (exact.length === 1) document.querySelector(`.cc-inv-item[data-i="${exact[0].i}"]`).click();
+    }
 
     document.getElementById('cc-link-confirm').addEventListener('click', async () => {
       const errEl = document.getElementById('cc-error');

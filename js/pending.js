@@ -193,6 +193,22 @@ const Pending = (() => {
     });
 
     // 🔵 信用卡待填：H欄空 + K欄非✓
+    //   外送：月度帳本有同店名、同金額的舊帳 → 帶入最近那筆的分帳讓使用者確認（2026-12-20 Sin：常點的都差不多）
+    //   金額不一樣但差 30 元內 → 列出來讓使用者挑（Sin：顯示當時怎麼分）
+    const pastByShop = new Map();
+    monthlyRaw.forEach(r => {
+      if (!_isDeliveryShop(r.item) || !['是', '否', '部分', '-'].includes(r.shared) || r.amount <= 0) return;
+      if (!pastByShop.has(r.item)) pastByShop.set(r.item, []);
+      pastByShop.get(r.item).push({ ...r, ate: _deliveryTagOf(r.note) });
+    });
+    const _pastFor = cc => {
+      const rows = pastByShop.get(cc.shop) || [];
+      const byNew = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+      const exact = rows.filter(r => r.amount === cc.amount).sort(byNew)[0] || null;
+      const near = exact ? [] : rows.filter(r => Math.abs(r.amount - cc.amount) <= 30)
+        .sort((a, b) => Math.abs(a.amount - cc.amount) - Math.abs(b.amount - cc.amount) || byNew(a, b)).slice(0, 5);
+      return { exact, near };
+    };
     ccPendingRows.forEach(cc => {
       result.push({
         type: 'cc_pending',
@@ -200,6 +216,7 @@ const Pending = (() => {
         color: '#4B9FE1',
         cc,
         invCandidates: _invCandidatesForCC(cc, invoices, linkedInvNums, platformMap),
+        past: _isDeliveryShop(cc.shop) ? _pastFor(cc) : { exact: null, near: [] },
       });
     });
 
@@ -1164,11 +1181,34 @@ const Pending = (() => {
     return preset.addons.map(() => false);
   }
 
+  const _isDeliveryShop = shop => /優步|優食|uber|foodpanda|熊貓/i.test(shop || '');
+  // 外送「部分」帳的備註：Bear 金額在最前面（匯入、明細編輯都讀開頭的數字），後面記外送費與各吃多少
+  //   例：「231 🛵 外送費 31｜Sin 吃 240｜Bear 吃 215」（2026-12-20 Sin：之後同店可以照各吃多少帶入）
+  const _deliveryTag = (bear, fee, sinAte, bearAte) =>
+    `${Math.round(bear)} 🛵 外送費 ${Math.round(fee)}｜Sin 吃 ${Math.round(sinAte)}｜Bear 吃 ${Math.round(bearAte)}`;
+  function _deliveryTagOf(note) {
+    const m = String(note || '').match(/🛵 外送費 (-?\d+)｜Sin 吃 (\d+)｜Bear 吃 (\d+)/);
+    return m ? { fee: +m[1], sin: +m[2], bear: +m[3] } : null;
+  }
+  // 照舊帳的分法算這筆的 Bear 負擔：有記各吃多少就用各吃多少＋這次外送費平分；沒記就把金額差當外送費平分
+  function _bearFromPast(past, amount) {
+    if (past.shared === '是') return amount - Math.floor(amount / 2);
+    if (past.shared === '否') return amount;
+    if (past.shared !== '部分') return 0;
+    const bearBase = past.ate ? past.ate.bear : (past.bearShare ?? 0);
+    const fee = past.ate ? amount - past.ate.sin - past.ate.bear : amount - past.amount;
+    const bear = past.ate ? bearBase + fee / 2 : bearBase + fee / 2;
+    return amount - Math.floor(amount - bear);
+  }
+
   function _renderCCPending(item) {
     const cc = item.cc;
     const preset = _findShopPreset(cc.shop);
     // 外送（沒有常吃品項設定的）：填各吃多少，剩下的是外送費、服務費，兩人平分 → 自動算 Bear 負擔（2026-11-08 Sin）
-    const isDelivery = !preset && /優步|優食|uber|foodpanda|熊貓/i.test(cc.shop);
+    const isDelivery = !preset && _isDeliveryShop(cc.shop);
+    const past = cc.shared ? null : item.past?.exact;   // 同店同金額的舊帳（外送）→ 直接帶入
+    const near = cc.shared ? [] : (item.past?.near || []);   // 差 30 元內 → 列出來挑
+    const pastBear = past && past.shared === '部分' ? _bearFromPast(past, cc.amount) : null;
     const addonOn = preset ? _presetAutoAddons(preset, cc.amount) : [];
     const cands = item.invCandidates || [];   // 可連結的現有發票（CC 驅動）
     let selectedInv = null;
@@ -1178,14 +1218,29 @@ const Pending = (() => {
     const presetMatched = preset && (preset.fees
       ? !!preset.pairMin && cc.amount >= preset.pairMin
       : _presetTotal(preset, addonOn) === cc.amount);
-    let selectedShared = cc.shared || (presetMatched ? '部分' : '');   // CC 下載時若已自動填，預選供 double check
-    let selectedCat    = cc.category || preset?.category || '';  // 類別：下載時 _lookupCategory 可能已自動填
+    let selectedShared = cc.shared || past?.shared || (presetMatched ? '部分' : '');   // CC 下載時若已自動填，預選供 double check
+    let selectedCat    = cc.category || past?.category || preset?.category || '';  // 類別：下載時 _lookupCategory 可能已自動填
     document.getElementById('pending-modal-title').textContent = `🔵 ${cc.shop}`;
 
     // 下載時已自動帶入的欄位，提示使用者確認
-    const prefillHint = (cc.category || cc.shared)
+    const _pastDesc = r => `${r.shared}${r.shared === '部分' || r.shared === '是' ? `　Sin ${_fmt(r.sinShare ?? 0)}／Bear ${_fmt(r.bearShare ?? 0)}` : ''}${
+      r.ate ? `<br>Sin 吃 ${_fmt(r.ate.sin)}、Bear 吃 ${_fmt(r.ate.bear)}、外送費 ${_fmt(r.ate.fee)}` : ''}`;
+    const pastHint = past
+      ? `<p class="cc-preset-check" style="margin:0 0 12px">↩️ 照 ${past.date.slice(5).replace('-', '/')} 同店同金額那筆帶入：${_pastDesc(past)}<br>確認沒問題就按儲存</p>`
+      : near.length ? `
+      <label class="field-label">以前同店的帳（差 30 元內，點一筆照它分）</label>
+      <div id="cc-past-list" style="margin-bottom:12px">
+        ${near.map((r, i) => `
+          <div class="list-item cc-past-item" data-i="${i}" style="cursor:pointer;border-radius:8px;margin-bottom:4px">
+            <div class="list-item-body">
+              <div class="list-item-title">${r.date.slice(5).replace('-', '/')}　${_fmt(r.amount)}<span style="font-size:12px;opacity:.7">（差 ${_fmt(r.amount - cc.amount)}）</span></div>
+              <div class="list-item-sub">${_pastDesc(r)}</div>
+            </div>
+          </div>`).join('')}
+      </div>` : '';
+    const prefillHint = pastHint || ((cc.category || cc.shared)
       ? `<p class="list-item-sub" style="margin:0 0 12px;font-size:11px;opacity:.7">已自動帶入${cc.category ? `類別 ${cc.category}` : ''}${cc.category && cc.shared ? '、' : ''}${cc.shared ? `是否共用 ${cc.shared}` : ''}，請確認</p>`
-      : '';
+      : '');
 
     document.getElementById('pending-modal-body').innerHTML = `
       <p class="list-item-sub" style="margin-bottom:8px">${cc.bank}　${cc.txDate}　${_fmt(cc.amount)}</p>
@@ -1373,14 +1428,20 @@ const Pending = (() => {
       // 計算機按「帶入」會先回填再關閉，所以等它關完再開下一個
       sinEl.addEventListener('input', () => { if (bearEl.value === '') setTimeout(() => Calculator.promptFor(bearEl), 0); }, { once: true });
     }
+    if (!preset && pastBear != null) document.getElementById('cc-bear').value = pastBear;
+    let presetAte = null;   // 外送常吃品項算出的各吃多少＋外送費，存檔時寫進備註
     if (preset) {
       const bearInput = document.getElementById('cc-bear');
-      let bearEdited = false;   // 自己改過 Bear 金額後，按加購就不再蓋掉
+      let bearEdited = pastBear != null;   // 自己改過 Bear 金額（或照舊帳帶入）後，按加購就不再蓋掉
       const preSin = document.getElementById('cc-pre-sin'), preBear = document.getElementById('cc-pre-bear');
       const extra = () => ({ Sin: parseFloat(preSin.value) || 0, Bear: parseFloat(preBear.value) || 0 });
-      bearInput.value = _presetBear(preset, addonOn, cc.amount, extra());
+      bearInput.value = pastBear ?? _presetBear(preset, addonOn, cc.amount, extra());
       const syncPreset = () => {
         const expected = _presetTotal(preset, addonOn) + extra().Sin + extra().Bear;
+        if (preset.fees === 'half') {
+          const pp = _presetParts(preset, addonOn, extra());
+          presetAte = { sin: pp.Sin + pp.half / 2, bear: pp.Bear + pp.half / 2, fee: cc.amount - pp.total };
+        }
         const diff = cc.amount - expected;
         const checkEl = document.getElementById('cc-preset-check');
         if (preset.fees === 'half') {
@@ -1421,6 +1482,33 @@ const Pending = (() => {
       syncPreset();
     }
 
+    // 照舊帳分：選共用、類別；部分 → 外送有記各吃多少就填進「各吃多少」，否則直接填 Bear 金額
+    const _applyPast = r => {
+      selectedShared = r.shared;
+      if (!cc.category && r.category) selectedCat = r.category;
+      document.querySelectorAll('#cc-shared-chips .chip').forEach(b => b.classList.toggle('active', b.dataset.opt === selectedShared));
+      document.querySelectorAll('#cc-cat-chips .chip').forEach(b => b.classList.toggle('active', b.dataset.cat === selectedCat));
+      _updatePartialUI();
+      if (r.shared !== '部分') return;
+      if (isDelivery && r.ate) {
+        const sinEl = document.getElementById('cc-del-sin'), bearEl = document.getElementById('cc-del-bear');
+        bearEl.value = r.ate.bear;
+        sinEl.value = r.ate.sin;
+        sinEl.dispatchEvent(new Event('input'));
+      } else {
+        const bearInput = document.getElementById('cc-bear');
+        bearInput.value = _bearFromPast(r, cc.amount);
+        bearInput.dispatchEvent(new Event('input'));
+      }
+    };
+    document.querySelectorAll('.cc-past-item').forEach(row => {
+      row.addEventListener('click', () => {
+        document.querySelectorAll('.cc-past-item').forEach(x => x.classList.toggle('active', x === row));
+        _applyPast(near[parseInt(row.dataset.i, 10)]);
+      });
+    });
+    if (past) _applyPast(past);
+
     document.querySelectorAll('#cc-shared-chips .chip').forEach(btn => {
       btn.addEventListener('click', () => {
         selectedShared = btn.dataset.opt;
@@ -1448,6 +1536,13 @@ const Pending = (() => {
           return;
         }
         note = String(Math.round(bearAmt));   // 寫入備註(J欄)，importToMonthly 讀此值算 Bear 負擔
+        // 外送：後面接外送費與各吃多少（開頭仍是 Bear 金額），之後同店可照各吃多少帶入
+        if (isDelivery) {
+          const s = document.getElementById('cc-del-sin').value, b = document.getElementById('cc-del-bear').value;
+          if (s !== '' && b !== '') note = _deliveryTag(bearAmt, cc.amount - (+s) - (+b), +s, +b);
+        } else if (presetAte) {
+          note = _deliveryTag(bearAmt, presetAte.fee, presetAte.sin, presetAte.bear);
+        }
       } else {
         const coupon = Math.max(0, parseFloat(document.getElementById('cc-coupon').value) || 0);
         if (coupon && !selectedCat) {

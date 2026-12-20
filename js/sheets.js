@@ -469,7 +469,8 @@ const Sheets = (() => {
       // 中獎獎金列（負金額）：自訂分配記在備註「自訂：Bear 分 N」，H＝-N
       const m = note.match(/Bear 分 (\d+(?:\.\d+)?)/);
       if (m) bear = -parseFloat(m[1]) || 0;
-    } else if (/^\d+(\.\d+)?$/.test(note)) {
+    } else if (/^\d+(\.\d+)?(\s|$)/.test(note)) {
+      // 開頭是 Bear 金額；外送帳後面會接「🛵 外送費…」（2026-12-20）
       bear = parseFloat(note);
     }
     if (bear === null) {

@@ -130,7 +130,8 @@ const Ledger = (() => {
       const q = _searchQuery.toLowerCase();
       rows = rows.filter(r =>
         (r.item || '').toLowerCase().includes(q) ||
-        (r.note || '').toLowerCase().includes(q)
+        (r.note || '').toLowerCase().includes(q) ||
+        (r.sourceLink || '').toLowerCase().includes(q)   // K 欄：發票號碼
       );
     }
     return [...rows].sort((a, b) => {
@@ -2876,7 +2877,8 @@ const Ledger = (() => {
     if (_invCatFilter === UNCAT) rows = rows.filter(r => !r.category);
     else if (_invCatFilter) rows = rows.filter(r => r.category === _invCatFilter);
     if (q) rows = rows.filter(r =>
-      (r.shop || '').toLowerCase().includes(q) || (r.note || '').toLowerCase().includes(q)
+      (r.shop || '').toLowerCase().includes(q) || (r.note || '').toLowerCase().includes(q) ||
+      (r.invNum || '').toLowerCase().includes(q)
     );
     rows = [...rows].sort((a, b) => {
       switch (_invSortMode) {
@@ -3063,7 +3065,7 @@ const Ledger = (() => {
           </div>
           <div class="search-row">
             <div class="search-wrap">
-              <input type="text" id="ledger-search" class="field-input" placeholder="搜尋項目或備註…">
+              <input type="text" id="ledger-search" class="field-input" placeholder="搜尋項目、備註或發票號碼…">
               <button class="search-clear hidden" id="ledger-search-clear">✕</button>
             </div>
           </div>
@@ -3111,7 +3113,7 @@ const Ledger = (() => {
         <div class="ledger-filters card">
           <div class="search-row">
             <div class="search-wrap">
-              <input type="text" id="inv-search" class="field-input" placeholder="搜尋商店或備註…">
+              <input type="text" id="inv-search" class="field-input" placeholder="搜尋商店、備註或發票號碼…">
               <button class="search-clear hidden" id="inv-search-clear">✕</button>
             </div>
           </div>

@@ -40,7 +40,7 @@ const Home = (() => {
     settEl.className   = `settlement-val ${net > 0 ? 'amount-expense' : net < 0 ? 'amount-income' : ''}`;
 
     const cumLbl = document.getElementById('home-cumul-label');
-    if (cumLbl) cumLbl.textContent = `累計到 ${_month} 月 Bear 淨負擔`;
+    if (cumLbl) cumLbl.textContent = `累計到 ${_month} 月 Bear 淨負擔 ▸`;
     const cumEl = document.getElementById('home-cumulative');
     if (settlement > 0) {
       cumEl.textContent = `Bear 欠 ${_fmt(settlement)}`;
@@ -337,6 +337,108 @@ const Home = (() => {
     }
   }
 
+  // ── 累計結清（2026-12-21 Sin）：點「累計到 N 月」→ 列出沒結清的月份，一次照月份分開記還款 ──
+  let _settleList = [];
+  function _buildSettleUpModal() {
+    if (document.getElementById('settleup-modal')) return;
+    const el = document.createElement('div');
+    el.id = 'settleup-modal';
+    el.className = 'modal-overlay hidden';
+    el.innerHTML = `
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <span class="modal-title" id="settleup-title">結清</span>
+          <button class="modal-close" id="settleup-close">✕</button>
+        </div>
+        <div class="modal-body" id="settleup-body"><div class="spinner"></div></div>
+        <div class="modal-footer">
+          <button class="btn-secondary" id="settleup-cancel">取消</button>
+          <button class="btn-primary" id="settleup-submit">記還款</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const close = () => el.classList.add('hidden');
+    document.getElementById('settleup-close').addEventListener('click', close);
+    document.getElementById('settleup-cancel').addEventListener('click', close);
+    el.addEventListener('click', e => { if (e.target === el) close(); });
+    document.getElementById('settleup-submit').addEventListener('click', _submitSettleUp);
+  }
+
+  async function _openSettleUp() {
+    _buildSettleUpModal();
+    const modal = document.getElementById('settleup-modal');
+    const body  = document.getElementById('settleup-body');
+    const btn   = document.getElementById('settleup-submit');
+    document.getElementById('settleup-title').textContent = `結清到 ${_month} 月`;
+    body.innerHTML = '<div class="spinner"></div>';
+    btn.classList.add('hidden');
+    modal.classList.remove('hidden');
+    try {
+      const months = await Sheets.getSettleMonths(_ym());
+      _settleList = months.filter(m => m.remain !== 0);
+      const total = _settleList.reduce((s, m) => s + m.remain, 0);
+      const money = n => (n < 0 ? '−' : '') + _fmt(n);
+      if (!_settleList.length) {
+        body.innerHTML = `<div class="empty-state"><span>✓</span><p>到 ${_month} 月都已結清</p></div>`;
+        return;
+      }
+      const ml = ym => `${parseInt(ym.slice(5), 10)} 月`;
+      body.innerHTML = `
+        <div class="settle-chg-sub" style="margin-bottom:8px">${total >= 0 ? `Bear 匯一筆 ${_fmt(total)}` : `Sin 退 ${_fmt(-total)}`}，會照月份分開記還款，每個月都歸零</div>
+        <div class="payment-summary">
+          ${_settleList.map(m => `
+          <div class="payment-row">
+            <span class="payment-label">${ml(m.ym)}${m.remain < 0 ? '<span class="settle-chg-sub">（Sin 多收，記負的還款）</span>' : ''}</span>
+            <span class="payment-val ${m.remain > 0 ? 'amount-expense' : 'amount-income'}">${money(m.remain)}</span>
+          </div>`).join('')}
+          <div class="payment-row payment-remain">
+            <span class="payment-label">合計</span>
+            <span class="payment-val ${total > 0 ? 'amount-expense' : total < 0 ? 'amount-income' : ''}">${money(total)}</span>
+          </div>
+        </div>
+        ${months.length > _settleList.length ? `<div class="settle-chg-sub">其他月份已是 0，不列</div>` : ''}
+        <p id="settleup-error" class="add-error hidden"></p>`;
+      btn.textContent = `記 ${_settleList.length} 筆還款`;
+      btn.classList.remove('hidden');
+    } catch (e) {
+      body.innerHTML = `<div class="empty-state"><span>⚠️</span><p>${e.message}</p></div>`;
+    }
+  }
+
+  async function _submitSettleUp() {
+    const btn = document.getElementById('settleup-submit');
+    const errEl = document.getElementById('settleup-error');
+    const total = _settleList.reduce((s, m) => s + m.remain, 0);
+    const pos = _settleList.filter(m => m.remain > 0).map(m => `${parseInt(m.ym.slice(5), 10)} 月`);
+    const t = new Date();
+    const md = `${t.getMonth() + 1}/${t.getDate()}`;
+    btn.disabled = true;
+    btn.textContent = '儲存中…';
+    try {
+      for (const m of _settleList) {
+        await Sheets.upsertRepayment(m.ym, m.remain);
+        if (m.remain < 0) {
+          await Sheets.addRepaymentNote(m.ym,
+            `實還 ${m.paid.toLocaleString('zh-TW')}；多收 ${(-m.remain).toLocaleString('zh-TW')} 在 ${md} 結清時抵${pos.length ? `進 ${pos.join('、')}` : '掉'}，改記 ${(m.paid + m.remain).toLocaleString('zh-TW')} 讓本月歸零`);
+        }
+        try {
+          const [y, mo] = m.ym.split('-').map(Number);
+          Sheets.invalidateMonth(m.ym);
+          await Sheets.saveSettleSnapshot(m.ym, await Sheets.getMonthlyData(y, mo));
+        } catch (e) { console.warn('結清快照沒存到', m.ym, e); }
+      }
+      document.getElementById('settleup-modal').classList.add('hidden');
+      _load();
+    } catch (e) {
+      // 可能已記了一部分：不讓同一份清單再按一次，重開會重算剩下的
+      errEl.textContent = '儲存失敗：' + e.message + '。請關掉重開，會只列還沒記的月份';
+      errEl.classList.remove('hidden');
+      btn.classList.add('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ── Shell ─────────────────────────────────────────────────────
 
   function _buildShell() {
@@ -358,11 +460,15 @@ const Home = (() => {
             <div class="summary-label">總支出</div>
             <div class="summary-value amount-expense" id="home-total">…</div>
           </div>
-          <div class="summary-right home-settlement-btn">
-            <div class="summary-label">本月 Bear 淨負擔 ▸</div>
-            <div id="home-settlement" class="settlement-val amount-expense">…</div>
-            <div class="summary-label" id="home-cumul-label" style="margin-top:4px;font-size:11px">累計 Bear 淨負擔</div>
-            <div id="home-cumulative" class="settlement-val settlement-cumul">…</div>
+          <div class="summary-right">
+            <div class="home-settlement-btn">
+              <div class="summary-label">本月 Bear 淨負擔 ▸</div>
+              <div id="home-settlement" class="settlement-val amount-expense">…</div>
+            </div>
+            <div class="home-settlement-btn" id="home-cumul-btn">
+              <div class="summary-label" id="home-cumul-label" style="margin-top:4px;font-size:11px">累計 Bear 淨負擔 ▸</div>
+              <div id="home-cumulative" class="settlement-val settlement-cumul">…</div>
+            </div>
           </div>
         </div>
         <div class="summary-bottom">
@@ -409,6 +515,7 @@ const Home = (() => {
       el.addEventListener('click', () => window.Ledger?.jumpTo({ member: el.dataset.member }));
     });
     document.querySelector('.home-settlement-btn').addEventListener('click', _openPaymentModal);
+    document.getElementById('home-cumul-btn').addEventListener('click', _openSettleUp);
     document.getElementById('btn-add').addEventListener('click', () => {
       window.Add?.open();
     });

@@ -822,6 +822,30 @@ const Sheets = (() => {
     return out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   }
 
+  // 累計結清（2026-12-21 Sin）：到 ym 為止每月 淨額／已還／剩餘（月份明細 A:D、還款記錄 G:H）
+  async function getSettleMonths(ym) {
+    const data = await _get(`${CONFIG.TABS.SETTLEMENT}!A7:H`);
+    const num = v => parseFloat(String(v ?? '').replace(/[$,]/g, '')) || 0;
+    const isYm = v => /^\d{4}-\d{2}$/.test(String(v ?? '').trim());
+    const net = {}, paid = {};
+    for (const r of data.values || []) {
+      if (isYm(r[0])) net[r[0].trim()] = num(r[3]);
+      if (isYm(r[6])) paid[r[6].trim()] = (paid[r[6].trim()] || 0) + num(r[7]);
+    }
+    return [...new Set([...Object.keys(net), ...Object.keys(paid)])]
+      .filter(m => m <= ym).sort()
+      .map(m => ({ ym: m, net: net[m] || 0, paid: paid[m] || 0, remain: Math.round((net[m] || 0) - (paid[m] || 0)) }));
+  }
+  // 還款記錄 J 欄備註（同列已有就用「；」接在後面）
+  async function addRepaymentNote(ym, text) {
+    const tab  = CONFIG.TABS.SETTLEMENT;
+    const data = await _get(`${tab}!G7:J`);
+    const idx  = (data.values || []).findIndex(r => r[0] === ym);
+    if (idx < 0) return;
+    const old = (data.values[idx][3] || '').trim();
+    await _update(`${tab}!J${7 + idx}`, [[old ? `${old}；${text}` : text]]);
+  }
+
   // ── Bear結算還款記錄（G7:I 起，每月一行）───────────────────────
   async function getRepayments() {
     const data = await _get(`${CONFIG.TABS.SETTLEMENT}!G7:I`);
@@ -1934,7 +1958,7 @@ const Sheets = (() => {
 
   return {
     getRange: _get,  // 原始範圍讀取（含 5xx/429 重試），給需要整表資料的模組用
-    getMonthlyData, getCreditCardImportStatus, invalidateCCStatus, getSettlement, getSettlementUpTo, getRepayments, appendMonthlyRow, invalidateMonth,
+    getMonthlyData, getCreditCardImportStatus, invalidateCCStatus, getSettlement, getSettlementUpTo, getSettleMonths, addRepaymentNote, getRepayments, appendMonthlyRow, invalidateMonth,
     updateMonthlyRow, updateMonthlyEdit, resolveEditShares, deleteMonthlyRow,
     getCustodyRecords, appendCustody,
     getManualLinks, appendManualLink, manualRowsForMatch, manualCandidates, manualKeyOf, ccKeyOf, setCCImported, revertManualLinks,

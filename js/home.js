@@ -216,13 +216,21 @@ const Home = (() => {
         <button class="month-btn" id="pay-next-m">▶</button>
       </div>
       <div class="payment-summary">
+        <div class="payment-row payment-sub">
+          <span class="payment-label">Bear 欠 Sin</span>
+          <span class="payment-val">${_fmt(b2s)}</span>
+        </div>
+        <div class="payment-row payment-sub">
+          <span class="payment-label">− Sin 欠 Bear</span>
+          <span class="payment-val">${s2b ? '−' : ''}${_fmt(s2b)}</span>
+        </div>
         <div class="payment-row">
           <span class="payment-label">月淨欠款</span>
           <span class="payment-val ${netBear > 0 ? 'amount-expense' : 'amount-income'}">${netBear >= 0 ? _fmt(netBear) : 'Sin 欠 ' + _fmt(-netBear)}</span>
         </div>
         <div class="payment-row">
-          <span class="payment-label">已還款</span>
-          <span class="payment-val">${_fmt(paid)}</span>
+          <span class="payment-label">− 已還款</span>
+          <span class="payment-val">${paid ? (paid > 0 ? '−' : '+') : ''}${_fmt(paid)}</span>
         </div>
         ${repayment ? `
         <div class="payment-row">

@@ -1513,6 +1513,7 @@ const Sheets = (() => {
   //    needConfirm ＝ 其餘，附上原因交給待處理頁讓使用者決定，系統不自作主張
   const REFUND_AUTO_DAYS = 20;   // 這天數內、其他條件都乾淨才自動標
   const REFUND_MAX_DAYS  = 40;   // 超過就不再視為同一筆交易的刷退
+  const REFUND_LOGGED_TAG = '↩️ 已記退款';   // 刷退列備註有這個＝帳本已記退款抵銷
 
   // 回傳阻擋自動處理的原因；空字串代表可自動。
   // 'x' 不算阻擋——作廢發票路徑（matchCCWithInvoices 先跑）已經把消費列標成 x，
@@ -1537,6 +1538,8 @@ const Sheets = (() => {
     for (const refund of all.filter(r => r.amount < 0 && r._d !== null)) {
       // 退費列本身被手動改過共用值就不碰（預設是 _autoShared 填的 'x'）
       if (refund.shared !== 'x') continue;
+      // 已用「一鍵記退款」在帳本記了抵銷 → 這組處理完了
+      if (String(refund.note || '').includes(REFUND_LOGGED_TAG)) continue;
       const cands = all.filter(b => b.amount === -refund.amount && b.shop === refund.shop
         && b._d !== null && b._d <= refund._d && refund._d - b._d <= REFUND_MAX_DAYS);
       if (!cands.length) continue;
@@ -1580,6 +1583,12 @@ const Sheets = (() => {
       buyNote:    _appendNote(buy.note,    buyBase + invTag,    buyBase),
       refundNote: _appendNote(refund.note, refundBase + invTag, refundBase),
     };
+  }
+
+  // 一鍵記退款存檔後：刷退列備註加標記，待處理就不再列這組
+  async function markRefundLogged(refund, dateStr) {
+    const note = _appendNote(refund.note, `${REFUND_LOGGED_TAG} ${dateStr}`, REFUND_LOGGED_TAG);
+    await _update(`${CONFIG.TABS.CC}!J${refund.rowIndex}`, [[note]]);
   }
 
   // 消費列已標 x 且兩列都留下標記 → 這組沖銷已經完成
@@ -1633,7 +1642,11 @@ const Sheets = (() => {
           : monthly.find(r => r.source === '信用卡'
               && _ymd(r.date) === _ymd(b.txDate)
               && Math.abs((r.amount || 0) - b.amount) < 0.5);
-        if (hit) { n.monthlyRow = hit.rowIndex; n.monthlyDate = hit.date; }
+        if (hit) {
+          n.monthlyRow = hit.rowIndex; n.monthlyDate = hit.date;
+          // 一鍵記退款照這列帶項目／類別／怎麼分／誰付
+          n.monthlyItem = { item: hit.item, category: hit.category, shared: hit.shared, payer: hit.payer };
+        }
       } catch { /* 找不到就退回單純切到月度帳本，不擋住其他項目 */ }
     }
     return res;
@@ -1858,7 +1871,7 @@ const Sheets = (() => {
     upsertRepayment,
     getCCPendingData, updateCCShared, updateInvoiceShared, updateInvoiceImported,
     getCCAllData, linkCCToInvoice,
-    getRefundPairs, matchCCRefunds, applyRefundPair,
+    getRefundPairs, matchCCRefunds, applyRefundPair, markRefundLogged,
     getRulesData, linkPlatformToCC,
     importToMonthly, ensureMonthlyPlaceholders,
     countRawInvoicesForMonth, writeInvoicesFromGmail, matchCCWithInvoices,

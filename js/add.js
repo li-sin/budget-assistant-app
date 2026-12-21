@@ -260,12 +260,43 @@ const Add = (() => {
   }
 
   // ── Open / Close ───────────────────────────────────────────────
-  function open() {
+  // prefill（可省略）：從別處帶資料打開，例如刷退卡「一鍵記退款」
+  //   { mode, src, date, amount, item, cat, shared, payer, note, onSaved }
+  //   onSaved：帳本寫入成功後呼叫（呼叫端用它標記來源已處理）
+  let _onSaved = null;
+  function open(prefill = null) {
     _buildModal();
     _resetForm();
+    _onSaved = null;
+    if (prefill) _applyPrefill(prefill);
     NoteChips.render('add-note');
     document.getElementById('add-modal').classList.remove('hidden');
-    document.getElementById('add-amount').focus();
+    if (!prefill) document.getElementById('add-amount').focus();
+  }
+
+  function _applyPrefill(p) {
+    if (p.mode) _setMode(p.mode);
+    if (p.src)  _setSrc(p.src);
+    if (p.date) document.getElementById('add-date').value = String(p.date).replace(/\//g, '-').slice(0, 10);
+    if (p.amount != null) document.getElementById('add-amount').value = Math.abs(p.amount);
+    if (p.item) document.getElementById('add-item').value = p.item;
+    if (p.cat != null) {
+      document.getElementById('add-cat').value = p.cat;
+      document.querySelectorAll('#add-modal .cat-chip')
+        .forEach(b => b.classList.toggle('active', b.dataset.cat === p.cat));
+    }
+    if (p.payer) {
+      _payer = p.payer;
+      document.querySelectorAll('#add-modal .chip[data-payer]')
+        .forEach(b => b.classList.toggle('active', b.dataset.payer === _payer));
+    }
+    // 只套用這個模式能選的共用方式（例：抵銷沒有「否」）；「部分」照樣跳計算機填 Bear 分到
+    if (p.shared) {
+      const btn = document.querySelector(`#add-modal .chip[data-shared="${p.shared}"]`);
+      if (btn && !btn.classList.contains('hidden')) _setShared(p.shared, { prompt: p.shared === '部分' });
+    }
+    if (p.note) document.getElementById('add-note').value = p.note;
+    _onSaved = typeof p.onSaved === 'function' ? p.onSaved : null;
   }
 
   function close() {
@@ -398,6 +429,11 @@ const Add = (() => {
       if (custody) {
         try { await Sheets.appendCustody(custody); }
         catch (e) { return _showError('帳本已記，但媽媽禮金餘額沒扣到：' + e.message + '（請到設定頁手動補一筆）'); }
+      }
+      if (_onSaved) {
+        const cb = _onSaved; _onSaved = null;
+        try { await cb(); }
+        catch (e) { alert('帳本已記，但來源沒標成已處理：' + e.message); }
       }
       close();
       window.Home?.reload();

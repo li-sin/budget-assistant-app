@@ -199,6 +199,7 @@ const Pending = (() => {
         invDate: p.invDate || '',
         monthlyRow: p.monthlyRow || null,
         monthlyDate: p.monthlyDate || '',
+        monthlyItem: p.monthlyItem || null,
       });
     });
 
@@ -808,7 +809,7 @@ const Pending = (() => {
   //  進了月度帳本時給跳轉入口——那種情況標 x 是無效的，得去帳本自己改。
 
   function _renderCCRefund(item) {
-    const { refund, buy, cands, days, reason, invRowIndex, invDate, monthlyRow, monthlyDate } = item;
+    const { refund, buy, cands, days, reason, invRowIndex, invDate, monthlyRow, monthlyDate, monthlyItem } = item;
     document.getElementById('pending-modal-title').textContent = `🔄 ${refund.shop}`;
 
     // 已匯入的兩種情形都無法靠標 x 解決，要醒目提示
@@ -818,7 +819,7 @@ const Pending = (() => {
            <strong>⚠ 標 x 解決不了這筆</strong>
            <p>這筆消費${buy.invImported ? '的發票' : ''}已經匯入月度帳本，帳本裡那筆
               ${buy.invImported ? '是發票端寫進去的' : '是 CC 端寫進去的'}，
-              把信用卡明細標 x <b>不會</b>把它扣回。請直接到帳本處理。</p>
+              把信用卡明細標 x <b>不會</b>把它扣回。${monthlyItem ? '按「↩️ 一鍵記退款」記一筆退款抵銷。' : '請直接到帳本處理。'}</p>
          </div>`
       : `<p class="refund-reason">${reason}</p>`;
 
@@ -843,7 +844,8 @@ const Pending = (() => {
       ? `<div class="chip-row" style="margin-top:12px">
            ${invRowIndex ? '<button class="chip" id="refund-goto-inv">🧾 查看發票</button>' : ''}
            <button class="chip" id="refund-goto-ledger">📒 查看帳本列</button>
-         </div>`
+         </div>
+         ${monthlyItem ? '<button class="btn-primary" id="refund-log" style="width:100%;margin-top:10px">↩️ 一鍵記退款</button>' : ''}`
       : '';
 
     document.getElementById('pending-modal-body').innerHTML = warnHtml + pairHtml + jumpHtml;
@@ -858,6 +860,24 @@ const Pending = (() => {
     document.getElementById('refund-cancel').onclick = _closeDetail;
     document.getElementById('refund-goto-inv')?.addEventListener('click', () => {
       _closeDetail(); Ledger.jumpTo({ invoiceRow: invRowIndex, invoiceDate: invDate });
+    });
+    // 一鍵記退款（2026-12-21 Sin）：發票／刷卡已匯入帳本時，開新增支出「收入／抵銷→退款」，
+    //   照帳本那列帶項目、類別、怎麼分、誰付，日期＝刷退日、金額＝刷退金額；存檔後刷退列備註加「↩️ 已記退款」
+    document.getElementById('refund-log')?.addEventListener('click', () => {
+      const d = String(refund.txDate || '').replace(/^'/, '').replace(/-/g, '/').slice(0, 10);
+      const src = buy.matched ? `發票 ${buy.matched}` : `${refund.bank}刷卡`;
+      _closeDetail();
+      Add.open({
+        mode: 'income', src: 'refund',
+        date: d, amount: Math.abs(refund.amount),
+        item: monthlyItem.item, cat: monthlyItem.category,
+        shared: monthlyItem.shared, payer: monthlyItem.payer,
+        note: `刷退 ${d}／${src}`,
+        onSaved: async () => {
+          await Sheets.markRefundLogged(refund, d);
+          await _reload();
+        },
+      });
     });
     document.getElementById('refund-goto-ledger')?.addEventListener('click', () => {
       _closeDetail();

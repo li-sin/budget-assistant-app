@@ -327,6 +327,19 @@ const Sheets = (() => {
     return parseFloat(data.values?.[0]?.[0] ?? '0') || 0;
   }
 
+  // 累計到某月（2026-12-21 Sin）：月份明細 A:D 淨額 − 還款記錄 G:H 已還，只算月份 ≤ ym
+  async function getSettlementUpTo(ym) {
+    const data = await _get(`${CONFIG.TABS.SETTLEMENT}!A7:H`);
+    const num = v => parseFloat(String(v ?? '').replace(/[$,]/g, '')) || 0;
+    const isYm = v => /^\d{4}-\d{2}$/.test(String(v ?? '').trim());
+    let sum = 0;
+    for (const r of data.values || []) {
+      if (isYm(r[0]) && r[0].trim() <= ym) sum += num(r[3]);
+      if (isYm(r[6]) && r[6].trim() <= ym) sum -= num(r[7]);
+    }
+    return Math.round(sum);
+  }
+
   // ── 新增月度帳本列 ────────────────────────────────────────────
   // row: 長度 12 的陣列，對應 A~L 欄
   // [date, item, amount, payer, shared, category, sinShare, bearShare, note, source, sourceLink, importedAt]
@@ -1921,7 +1934,7 @@ const Sheets = (() => {
 
   return {
     getRange: _get,  // 原始範圍讀取（含 5xx/429 重試），給需要整表資料的模組用
-    getMonthlyData, getCreditCardImportStatus, invalidateCCStatus, getSettlement, getRepayments, appendMonthlyRow, invalidateMonth,
+    getMonthlyData, getCreditCardImportStatus, invalidateCCStatus, getSettlement, getSettlementUpTo, getRepayments, appendMonthlyRow, invalidateMonth,
     updateMonthlyRow, updateMonthlyEdit, resolveEditShares, deleteMonthlyRow,
     getCustodyRecords, appendCustody,
     getManualLinks, appendManualLink, manualRowsForMatch, manualCandidates, manualKeyOf, ccKeyOf, setCCImported, revertManualLinks,

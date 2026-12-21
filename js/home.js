@@ -39,6 +39,8 @@ const Home = (() => {
     settEl.textContent = _fmt(net);
     settEl.className   = `settlement-val ${net > 0 ? 'amount-expense' : net < 0 ? 'amount-income' : ''}`;
 
+    const cumLbl = document.getElementById('home-cumul-label');
+    if (cumLbl) cumLbl.textContent = `累計到 ${_month} 月 Bear 淨負擔`;
     const cumEl = document.getElementById('home-cumulative');
     if (settlement > 0) {
       cumEl.textContent = `Bear 欠 ${_fmt(settlement)}`;
@@ -103,7 +105,7 @@ const Home = (() => {
       const ym = _ym();
       const [rows, settlement, repayments] = await Promise.all([
         Sheets.getMonthlyData(_year, _month),
-        Sheets.getSettlement(),
+        Sheets.getSettlementUpTo(ym),
         Sheets.getRepayments().catch(() => []),
       ]);
       const monthRepayment = repayments.find(r => r.ym === ym);
@@ -359,7 +361,7 @@ const Home = (() => {
           <div class="summary-right home-settlement-btn">
             <div class="summary-label">本月 Bear 淨負擔 ▸</div>
             <div id="home-settlement" class="settlement-val amount-expense">…</div>
-            <div class="summary-label" style="margin-top:4px;font-size:11px">累計 Bear 淨負擔</div>
+            <div class="summary-label" id="home-cumul-label" style="margin-top:4px;font-size:11px">累計 Bear 淨負擔</div>
             <div id="home-cumulative" class="settlement-val settlement-cumul">…</div>
           </div>
         </div>

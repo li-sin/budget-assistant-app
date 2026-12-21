@@ -1,5 +1,5 @@
 const CONFIG = {
-  APP_VERSION: '3.28.0',
+  APP_VERSION: '3.29.0',
   // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
   CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
   // 紅利折抵算 Sin 的標記（發票備註；帳本公式 sheets.js _invRowFormulas 看它）

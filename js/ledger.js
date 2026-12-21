@@ -1159,6 +1159,7 @@ const Ledger = (() => {
           <div class="chip-row ne-payer-chips">
             <button class="chip ne-payer-chip${payerSin}"  data-payer="🌟 Star">🌟 Sin 付</button>
             <button class="chip ne-payer-chip${payerBear}" data-payer="🐨 Bear">🐨 Bear 付</button>
+            ${_giftMoreHtml(row)}
           </div>
         </div>
         <div class="inv-edit-row">
@@ -1210,6 +1211,7 @@ const Ledger = (() => {
       Calculator.open(amtEl.value, result => { amtEl.value = result; }, `金額：${row.item || ''}`);
     });
 
+    _wireGiftMore(detail, row);
     detail.querySelectorAll('.ne-payer-chip').forEach(chip => {
       chip.addEventListener('click', () => {
         detail.querySelectorAll('.ne-payer-chip').forEach(c => c.classList.remove('active'));
@@ -1284,6 +1286,53 @@ const Ledger = (() => {
 
   // ── 發票層編輯區（G 類別 / H 是否共用 / I 備註）─────────────
 
+
+  // ── 🧧 用媽媽禮金付（2026-12-21 Sin）─────────────────────────────
+  //  不常用 → 收在付款人旁的箭頭裡；點了帶這列資料開新增支出「收入／抵銷→用媽媽禮金」。
+  //  防重複：代管款（媽媽、負數）的項目＋備註裡已有這列的標記（發票號碼，或 日期＋項目）就不再開。
+  function _giftKey(row) {
+    const inv = String(row.sourceLink || '').trim();
+    return /^[A-Z]{2}\d{8}$/.test(inv) ? `發票 ${inv}` : `${row.date} ${row.item || ''}`.trim();
+  }
+  function _giftMoreHtml(row) {
+    if (!(row.amount > 0)) return '';   // 只給支出列
+    return `<button type="button" class="chip gift-more-btn" aria-label="更多付款方式">▾</button>
+      <div class="gift-more-menu hidden" style="flex-basis:100%;margin-top:6px;">
+        <button type="button" class="chip gift-pay-btn">🧧 用媽媽禮金付</button>
+        <span class="gift-more-msg" style="font-size:12px;color:var(--salmon);margin-left:6px;"></span>
+      </div>`;
+  }
+  function _wireGiftMore(container, row) {
+    const more = container.querySelector('.gift-more-btn');
+    if (!more) return;
+    const menu = container.querySelector('.gift-more-menu');
+    const msg  = container.querySelector('.gift-more-msg');
+    more.addEventListener('click', e => {
+      e.stopPropagation();
+      const open = menu.classList.toggle('hidden') === false;
+      more.textContent = open ? '▴' : '▾';
+    });
+    container.querySelector('.gift-pay-btn').addEventListener('click', async e => {
+      e.stopPropagation();
+      const btn = e.currentTarget;
+      const key = _giftKey(row);
+      btn.disabled = true; msg.textContent = '';
+      try {
+        const recs = await Sheets.getCustodyRecords();
+        const used = recs.find(r => r.who === '媽媽' && r.amount < 0 && `${r.item} ${r.note}`.includes(key.replace(/^發票 /, '')));
+        if (used) { msg.textContent = `已經用禮金扣過（${used.date} ${used.amount}），不會再扣`; return; }
+      } catch (err) {
+        msg.textContent = '讀不到媽媽禮金紀錄：' + err.message; return;
+      } finally { btn.disabled = false; }
+      Add.open({
+        mode: 'income', src: 'gift',
+        date: row.date, amount: row.amount, item: row.item,
+        cat: row.category || '', shared: row.shared || '-', payer: row.payer || '',
+        note: `禮金付 ${key}`,
+      });
+    });
+  }
+
   function _buildInvoiceEditSection(monthlyRow, invRow, isSin, ccRow) {
     const wrap = document.createElement('div');
     wrap.className = 'inv-edit-section';
@@ -1338,7 +1387,7 @@ const Ledger = (() => {
       </div>
       <div class="inv-edit-row">
         <span class="inv-edit-label">負責人</span>
-        <div class="chip-row inv-payer-chips" style="margin-bottom:0;">${payerChips}</div>
+        <div class="chip-row inv-payer-chips" style="margin-bottom:0;flex-wrap:wrap;">${payerChips}${_giftMoreHtml(monthlyRow)}</div>
       </div>
       <div class="inv-edit-row inv-shared-row">
         <span class="inv-edit-label">共用</span>
@@ -1366,6 +1415,7 @@ const Ledger = (() => {
       });
     });
 
+    _wireGiftMore(wrap, monthlyRow);
     wrap.querySelectorAll('.inv-payer-chip').forEach(chip => {
       chip.addEventListener('click', () => {
         wrap.querySelectorAll('.inv-payer-chip').forEach(c => c.classList.remove('active'));

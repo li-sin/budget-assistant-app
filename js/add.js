@@ -358,7 +358,7 @@ const Add = (() => {
       if (_src === 'gift') {
         if (_giftBalance === null) return _showError('還讀不到媽媽禮金餘額，請稍等再按');
         if (amount > _giftBalance) return _showError(`媽媽禮金只剩 ${_fmtMoney(_giftBalance)}`);
-        custody = { date, who: GIFT_WHO, item, amount: -amount, note: `抵銷：${item}` };
+        custody = { date, who: GIFT_WHO, item, amount: -amount, note: `抵銷：${item}` + (note ? `（${note}）` : '') };   // 備註帶「禮金付 發票 …」，明細的禮金選項靠它防重複扣
       }
       if (_shared === '部分') {
         const bearShare = parseFloat(document.getElementById('add-bear-share').value);

@@ -749,6 +749,66 @@ const Sheets = (() => {
     }
   }
 
+  // ── 結清快照（2026-12-21 Sin）─────────────────────────────────
+  //  某月「有還款、剩餘 0」時存下當時每筆帳的 Bear 負擔；之後剩餘又不是 0，
+  //  拿現在的帳跟快照比，列出改了／新增／刪除。一個月一列，明細 JSON 放 E 欄。
+  //  key＝日期｜項目｜建立時間（L 欄），金額改了也對得上同一筆；同 key 重複加 #n。
+  function settleContrib(r) {
+    return r.payer === '🐨 Bear' ? -(r.sinShare || 0) : (r.bearShare || 0);
+  }
+  function settleEntries(rows) {
+    const seen = {};
+    return rows.map(r => {
+      const base = `${r.date}|${r.item || ''}|${r.importedAt || ''}`;
+      seen[base] = (seen[base] || 0) + 1;
+      const key = seen[base] > 1 ? `${base}#${seen[base]}` : base;
+      return [key, r.date, r.item || '', r.amount || 0, r.payer || '', r.shared || '', Math.round(settleContrib(r) * 100) / 100, r.rowIndex];
+    });
+  }
+  async function getSettleSnapshot(ym) {
+    let data;
+    try { data = await _get(`${CONFIG.TABS.SETTLE_SNAP}!A2:E`); }
+    catch { return null; }   // 分頁還沒建：當作沒有快照
+    const row = (data.values || []).find(r => r[0] === ym);
+    if (!row) return null;
+    let entries = [];
+    try { entries = JSON.parse(row[4] || '[]'); } catch { return null; }
+    return { ym, at: row[1] || '', net: parseFloat(row[2]) || 0, source: row[3] || '', entries };
+  }
+  async function saveSettleSnapshot(ym, rows, source = 'app') {
+    const tab = CONFIG.TABS.SETTLE_SNAP;
+    const entries = settleEntries(rows).map(e => e.slice(0, 7));   // rowIndex 會變，不存
+    const net = Math.round(entries.reduce((s, e) => s + e[6], 0));
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString();
+    const values = [[ym, d.slice(0, 16).replace('T', ' '), net, source, JSON.stringify(entries)]];
+    const data = await _get(`${tab}!A2:A`);
+    const idx = (data.values || []).findIndex(r => r[0] === ym);
+    const rowNum = idx >= 0 ? idx + 2 : (data.values || []).length + 2;
+    // RAW：月份「2026-08」不能被轉成日期（Bear結算 G 欄就是這樣變成序號的）
+    const url = `${BASE}/values/${encodeURIComponent(`${tab}!A${rowNum}:E${rowNum}`)}?valueInputOption=RAW`;
+    const res = await _fetchRetry(url, {
+      method: 'PUT',
+      headers: { ..._authHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values }),
+    });
+    await _apiError(res);
+  }
+  // 快照 vs 現在：只列 Bear 負擔有變的（改了／新增／刪除），diff 加總＝現在淨欠款 − 快照淨欠款
+  function diffSettleSnapshot(snap, rows) {
+    const now  = new Map(settleEntries(rows).map(e => [e[0], e]));
+    const then = new Map(snap.entries.map(e => [e[0], e]));
+    const out = [];
+    for (const [k, e] of now) {
+      const old = then.get(k);
+      if (!old) { if (e[6]) out.push({ kind: 'add', date: e[1], item: e[2], before: 0, after: e[6], rowIndex: e[7], amount: e[3], oldAmount: null }); }
+      else if (Math.abs(old[6] - e[6]) >= 0.5) out.push({ kind: 'mod', date: e[1], item: e[2], before: old[6], after: e[6], rowIndex: e[7], amount: e[3], oldAmount: old[3] });
+    }
+    for (const [k, o] of then) {
+      if (!now.has(k) && o[6]) out.push({ kind: 'del', date: o[1], item: o[2], before: o[6], after: 0, rowIndex: null, amount: null, oldAmount: o[3] });
+    }
+    return out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }
+
   // ── Bear結算還款記錄（G7:I 起，每月一行）───────────────────────
   async function getRepayments() {
     const data = await _get(`${CONFIG.TABS.SETTLEMENT}!G7:I`);
@@ -1872,6 +1932,7 @@ const Sheets = (() => {
     getCCPendingData, updateCCShared, updateInvoiceShared, updateInvoiceImported,
     getCCAllData, linkCCToInvoice,
     getRefundPairs, matchCCRefunds, applyRefundPair, markRefundLogged,
+    getSettleSnapshot, saveSettleSnapshot, diffSettleSnapshot, settleEntries,
     getRulesData, linkPlatformToCC,
     importToMonthly, ensureMonthlyPlaceholders,
     countRawInvoicesForMonth, writeInvoicesFromGmail, matchCCWithInvoices,

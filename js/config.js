@@ -1,5 +1,5 @@
 const CONFIG = {
-  APP_VERSION: '3.27.0',
+  APP_VERSION: '3.28.0',
   // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
   CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
   // 紅利折抵算 Sin 的標記（發票備註；帳本公式 sheets.js _invRowFormulas 看它）
@@ -21,7 +21,8 @@ const CONFIG = {
     ITEMS:      '品項明細',
     RULES:      '商店分類規則',
     MANUAL_LINK: '手記配對',  // 先記的手動帳 ↔ 之後到的發票／信用卡：A 類型(inv/cc) B 鍵 C 決定(same/not/reverted) D 手記鍵 E 建立時間
-    CUSTODY:    '代管款',   // 家人放在 Sin 這邊的錢（媽媽禮金）：存入正數、用掉負數，加總＝餘額
+    CUSTODY:    '代管款',
+    SETTLE_SNAP: '結清快照', // 每月結清當下的帳：A 月份 B 拍照時間 C 淨欠款 D 來源 E 明細 JSON [[key,日期,項目,金額,付款人,共用,Bear負擔]]   // 家人放在 Sin 這邊的錢（媽媽禮金）：存入正數、用掉負數，加總＝餘額
   },
   SETTLEMENT_CELL: 'D3',  // 淨額 = B3(Bear欠Sin) - C3(Sin欠Bear)
   MONTHLY_SHEET_ID: 1410303165,   // 月度帳本工作表的數字 ID（從 Sheets URL #gid= 取得）

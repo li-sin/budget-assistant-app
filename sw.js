@@ -1,4 +1,4 @@
-const CACHE = 'ba-v288';
+const CACHE = 'ba-v289';
 const SHELL = [
   './index.html',
   './css/main.css',

@@ -168,6 +168,45 @@ const Home = (() => {
     const paid      = repayment?.amount || 0;
     const remain    = netBear - paid;
 
+    // 結清快照：剩餘 0 → 拍（或更新）快照；剩餘不是 0 且有快照 → 列出結清後的變動
+    const settled = paid > 0 && Math.abs(remain) < 0.5;
+    let changesHtml = '';
+    let changes = [];
+    const snap = await Sheets.getSettleSnapshot(ym).catch(() => null);
+    if (settled) {
+      if (!snap || Math.round(snap.net) !== Math.round(netBear)
+          || JSON.stringify(snap.entries) !== JSON.stringify(Sheets.settleEntries(rows).map(e => e.slice(0, 7)))) {
+        Sheets.saveSettleSnapshot(ym, rows).catch(e => console.warn('結清快照沒存到', e));
+      }
+    } else if (snap && paid > 0) {
+      changes = Sheets.diffSettleSnapshot(snap, rows);
+      const sum = changes.reduce((s, c) => s + (c.after - c.before), 0);
+      const gap = Math.round(remain - sum);   // 快照當時就沒剛好 0 的差，獨立列出來
+      const tagOf = { mod: ['改了', 'chg-mod'], add: ['新增', 'chg-add'], del: ['刪除', 'chg-del'] };
+      const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '') + _fmt(Math.abs(n)).replace('$', '');
+      const money = n => (n < 0 ? '−' : '') + _fmt(Math.abs(n));
+      const line = (c, i) => {
+        const [t, cls] = tagOf[c.kind];
+        const d = String(c.date).slice(5).replace('-', '/');
+        const desc = c.kind === 'mod'
+          ? `Bear 負擔 ${money(c.before)} → ${money(c.after)}${c.oldAmount !== c.amount ? `（金額 ${c.oldAmount} → ${c.amount}）` : ''}`
+          : c.kind === 'add' ? `結清後才加的帳，Bear 負擔 ${money(c.after)}` : `原本 Bear 負擔 ${money(c.before)}`;
+        const d2 = c.after - c.before;
+        return `<div class="settle-chg${c.rowIndex ? ' settle-chg-link' : ''}" data-i="${i}">
+            <div><span class="chg-tag ${cls}">${t}</span>${d} ${c.item}<div class="settle-chg-sub">${desc}</div></div>
+            <div class="${d2 > 0 ? 'amount-expense' : 'amount-income'}">${sign(d2)}</div>
+          </div>`;
+      };
+      changesHtml = `
+        <div class="settle-changes">
+          <div class="settle-changes-title">⚠ ${snap.at.slice(5, 10).replace('-', '/')} 結清後有 ${changes.length} 筆變動，差 ${sign(Math.round(remain))}</div>
+          <div class="settle-chg-sub">結清當時的快照 vs 現在${changes.some(c => c.rowIndex) ? '，點一筆跳到明細' : ''}${snap.source && snap.source !== 'app' ? `（快照來源：${snap.source}）` : ''}</div>
+          ${changes.map(line).join('')}
+          ${gap ? `<div class="settle-chg"><div class="settle-chg-sub">${gap < 0 ? `結清後又還了 ${_fmt(-gap)}` : `結清時還差 ${_fmt(gap)}`}</div><div>${sign(gap)}</div></div>` : ''}
+          <div class="settle-chg"><div class="settle-chg-sub">合計</div><div><strong>${sign(Math.round(remain))}</strong></div></div>
+        </div>`;
+    }
+
     body.innerHTML = `
       <div class="payment-month-pick">
         <button class="month-btn" id="pay-prev-m">◀</button>
@@ -193,6 +232,7 @@ const Home = (() => {
           <span class="payment-val ${remain > 0 ? 'amount-expense' : remain < 0 ? 'amount-income' : ''}">${remain > 0 ? _fmt(remain) : remain < 0 ? '多還 ' + _fmt(-remain) : '已結清 ✓'}</span>
         </div>
       </div>
+      ${changesHtml}
       <div class="section-title" style="margin-top:12px">新增還款</div>
       <label class="field-label">金額</label>
       <div class="amount-wrap">
@@ -218,6 +258,14 @@ const Home = (() => {
       _payMonth++;
       if (_payMonth > 12) { _payMonth = 1; _payYear++; }
       _renderPaymentBody();
+    });
+
+    body.querySelectorAll('.settle-chg-link').forEach(el => {
+      el.addEventListener('click', () => {
+        const c = changes[+el.dataset.i];
+        _closePaymentModal();
+        window.Ledger?.jumpTo({ rowIndex: c.rowIndex, monthlyDate: c.date });
+      });
     });
 
     body.querySelectorAll('.chip[data-add]').forEach(btn => {
@@ -269,6 +317,13 @@ const Home = (() => {
     btn.textContent = '儲存中…';
     try {
       await Sheets.upsertRepayment(_payYm(), amount);
+      // 這次還完剛好結清 → 立刻拍快照（不用等下次打開視窗）
+      try {
+        const rows = await Sheets.getMonthlyData(_payYear, _payMonth);
+        const net  = rows.reduce((s, r) => s + (r.payer === '🐨 Bear' ? -r.sinShare : r.bearShare), 0);
+        const prev = _allRepayments.find(r => r.ym === _payYm())?.amount || 0;
+        if (Math.abs(net - prev - amount) < 0.5) await Sheets.saveSettleSnapshot(_payYm(), rows);
+      } catch (e) { console.warn('結清快照沒存到', e); }
       _closePaymentModal();
       _load();
     } catch (e) {

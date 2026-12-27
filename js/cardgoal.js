@@ -22,6 +22,18 @@ const CardGoal = (() => {
   }
   const _mon = ym => parseInt(ym.slice(5), 10);
   const _payMon = ym => (_mon(ym) + 1) % 12 + 1;   // 兩張卡都是次次月初看得到回饋
+  // 達標的那個月，哪幾天的帳有加碼
+  // SPORT：官網寫「自每月1日計算至當月月底」
+  // 大戶：ym 做到 → 下個月升等；每期帳單看「帳單當月、前一個月」較高的等級 → 下個月和下下個月的帳單都算。結帳日每月 2 日 → ym/3 起，到下下個月 2 日
+  //   （官網沒定義「帳單月份」，這裡當成結帳日所在的月份；看入帳日，最後一兩天刷的可能算到下一期）
+  const CLOSE = 2;
+  function range(ym, card) {
+    const y = +ym.slice(0, 4), m = _mon(ym) - 1;
+    const [from, to] = card === 'SPORT' ? [new Date(y, m, 1), new Date(y, m + 1, 0)]
+      : [new Date(y, m, CLOSE + 1), new Date(y, m + 2, CLOSE)];
+    const f = d => `${d.getMonth() + 1}/${d.getDate()}`;
+    return `${f(from)}–${f(to)}`;
+  }
   const _find = (ym, card) => _rows.find(r => r.ym === ym && r.card === card && r.status);
 
   function _cell(ym, card) {
@@ -32,7 +44,8 @@ const CardGoal = (() => {
     const cls = !r ? (due ? ' due' : '') : GOOD.includes(r.status) ? ' good' : ' bad';
     const on = _open && _open.ym === ym && _open.card === card ? ' open' : '';
     const kcal = card === 'SPORT' && r && r.kcal ? `<small>${r.kcal.toLocaleString('zh-TW')} 大卡</small>` : '';
-    return `<button class="goal-cell${cls}${on}" data-ym="${ym}" data-card="${card}" aria-label="${_mon(ym)} 月 ${card}">${r ? r.status : none}${kcal}</button>`;
+    const days = r && GOOD.includes(r.status) ? `<small>${range(ym, card)} 的帳</small>` : '';
+    return `<button class="goal-cell${cls}${on}" data-ym="${ym}" data-card="${card}" aria-label="${_mon(ym)} 月 ${card}">${r ? r.status : none}${kcal}${days}</button>`;
   }
 
   function _render() {
@@ -123,7 +136,7 @@ const CardGoal = (() => {
     paint();
   }
 
-  return { show, load, paint, todo, months };
+  return { show, load, paint, todo, months, range };
 })();
 
 window.CardGoal = CardGoal;

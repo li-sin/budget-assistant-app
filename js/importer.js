@@ -81,6 +81,9 @@ const Importer = (() => {
   // 四家到齊 + 全部匯入 → ✓✓；四家到齊但未全部匯入 → ✓；未到齊 → n/4
   async function loadBadge(el, year, month) {
     if (!el) return;
+    const btn = el.closest('.import-btn');
+    if (btn) btn.dataset.ym = `${year}-${String(month).padStart(2, '0')}`;
+    window.CardGoal?.paint();
     el.textContent = '';
     el.className   = 'import-badge';
     try {
@@ -161,6 +164,12 @@ const Importer = (() => {
             </div>
             <div class="settings-row settings-row-stack">
               <div class="settings-row-head">
+                <span class="settings-label">回饋達標</span>
+              </div>
+              <div id="importer-goal"><div class="settings-bank-loading">讀取中…</div></div>
+            </div>
+            <div class="settings-row settings-row-stack">
+              <div class="settings-row-head">
                 <span class="settings-label">匯入狀態</span>
                 <span class="settings-val" id="importer-import-sum">—</span>
               </div>
@@ -195,6 +204,7 @@ const Importer = (() => {
     document.getElementById('importer-month-lbl').textContent = _ymLabel();
     document.getElementById('importer-log').textContent = '';
     _renderStatus();
+    window.CardGoal?.show(_year, _month);
   }
 
   async function renderBankStatus(el, year, month, { closeFn, showSkipBtns, onSkipToggle } = {}) {
@@ -367,6 +377,7 @@ const Importer = (() => {
     document.getElementById('importer-log').textContent = '';
     document.getElementById('importer-modal').classList.remove('hidden');
     _renderStatus();
+    window.CardGoal?.show(_year, _month);
   }
 
   function close() {

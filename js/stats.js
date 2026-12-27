@@ -183,7 +183,7 @@ const Stats = (() => {
       } else {
         const all = await Promise.all(
           Array.from({ length: 12 }, (_, i) =>
-            Sheets.getMonthlyData(_year, i + 1).catch(() => [])
+            Sheets.getMonthlyData(_year, i + 1)   // 有一個月讀不到就顯示錯誤，不少算
           )
         );
         rows = all.flat();

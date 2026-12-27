@@ -1389,3 +1389,21 @@ button.badge-imported {
 .bar-chart-year { display: block; overflow: visible; }
 .bar-year-amt   { fill: var(--text-sub); font-size: 8px; font-family: var(--font); }
 .bar-year-label { fill: var(--text-sub); font-size: 9px; font-family: var(--font); }
+
+/* ── 下載／匯入：回饋達標（cardgoal.js）── */
+.goal-grid { display: grid; grid-template-columns: minmax(84px, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr); gap: 8px; align-items: center; }
+.goal-head { font-size: 13px; color: var(--text-sub); text-align: center; }
+.goal-month { font-size: 15px; }
+.goal-month small, .goal-cell small { display: block; font-size: 11px; font-weight: 400; color: var(--text-sub); }
+.goal-cell { min-height: 44px; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: var(--bg); color: var(--text-sub); font: inherit; font-size: 14px; cursor: pointer; }
+.goal-cell.good { color: var(--teal); }
+.goal-cell.bad { color: var(--salmon); }
+.goal-cell.open { border-color: var(--text-sub); }
+.goal-pick { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--text-sub); }
+.goal-msg { font-size: 13px; color: var(--text-sub); margin-top: 8px; }
+/* 還沒確認的紅點：格子右上角、各頁 ⬇ 按鈕 */
+.goal-cell, .import-btn.goal-due { position: relative; }
+.goal-cell.due { color: var(--text); }
+.goal-cell.due::after, .import-btn.goal-due::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #FF453A; }
+.goal-cell.due::after { top: 6px; right: 6px; }
+.import-btn.goal-due::after { top: 0; right: 0; }

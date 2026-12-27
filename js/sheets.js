@@ -18,6 +18,7 @@ const Sheets = (() => {
 
   // 5xx：1→2→4 秒；429（每分鐘讀取額度）：Retry-After 優先，否則 2→4→8→16 秒＋隨機延遲，
   // 避免並行請求同時醒來又一起撞額度。429 代表請求未被執行，寫入重試也不會重複寫。
+  // maxRetries＝0：5xx 不重試（刪除列用，重送會刪到下一列）；429 照樣重試。
   async function _fetchRetry(url, opts, maxRetries = 3) {
     for (let i = 0; ; i++) {
       const res = await fetch(url, opts);
@@ -310,7 +311,7 @@ const Sheets = (() => {
           },
         }],
       }),
-    });
+    }, 0);   // 刪列不自動重送：第一次其實有成功的話，再送會多刪一列
     await _apiError(res, 'unskipCCBank');
     invalidateCCStatus();
   }
@@ -537,7 +538,7 @@ const Sheets = (() => {
           },
         }],
       }),
-    });
+    }, 0);   // 刪列不自動重送：第一次其實有成功的話，再送會多刪一列
     if (res.status === 401) { if (!_isDev) Auth.logout(); throw new Error('auth_expired'); }
     if (!res.ok) throw new Error(`Sheets API ${res.status}`);
     if (ym) invalidateMonth(ym);
@@ -803,6 +804,31 @@ const Sheets = (() => {
       method: 'PUT',
       headers: { ..._authHeader(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ values }),
+    });
+    await _apiError(res);
+  }
+  // 信用卡回饋達標（⬇ 下載／匯入）：每月每張卡一列
+  async function getCardGoals() {
+    const data = await _get(`${CONFIG.TABS.CARD_GOAL}!A2:F`);
+    return (data.values || []).filter(r => r[0]).map(r => ({
+      ym: r[0], card: r[1] || '', status: r[2] || '',
+      kcal: parseInt(String(r[3] || '').replace(/,/g, ''), 10) || 0, source: r[5] || '',
+    }));
+  }
+  // status 空字串＝清除：來源也清掉，捷徑之後才能再寫
+  async function saveCardGoal(ym, card, status) {
+    const tab  = CONFIG.TABS.CARD_GOAL;
+    const rows = (await _get(`${tab}!A2:F`)).values || [];
+    const idx  = rows.findIndex(r => r[0] === ym && r[1] === card);
+    const rowNum = (idx >= 0 ? idx : rows.length) + 2;
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString();
+    const kcal = idx >= 0 && status === rows[idx][2] ? rows[idx][3] || '' : '';
+    // RAW：月份「2026-12」不能被轉成日期
+    const url = `${BASE}/values/${encodeURIComponent(`${tab}!A${rowNum}:F${rowNum}`)}?valueInputOption=RAW`;
+    const res = await _fetchRetry(url, {
+      method: 'PUT',
+      headers: { ..._authHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: [[ym, card, status, kcal, d.slice(0, 16).replace('T', ' '), status ? '手動' : '']] }),
     });
     await _apiError(res);
   }
@@ -1221,7 +1247,7 @@ const Sheets = (() => {
           },
         }],
       }),
-    });
+    }, 0);   // 刪列不自動重送：第一次其實有成功的話，再送會多刪一列
     if (res.status === 401) { if (!_isDev) Auth.logout(); throw new Error('auth_expired'); }
     if (!res.ok) throw new Error(`Sheets API ${res.status}`);
     return res.json();
@@ -1247,7 +1273,7 @@ const Sheets = (() => {
           },
         })),
       }),
-    });
+    }, 0);   // 刪列不自動重送：第一次其實有成功的話，再送會多刪一列
     if (res.status === 401) { if (!_isDev) Auth.logout(); throw new Error('auth_expired'); }
     if (!res.ok) throw new Error(`Sheets API ${res.status}`);
     return res.json();
@@ -1969,6 +1995,7 @@ const Sheets = (() => {
     getCCPendingData, updateCCShared, updateInvoiceShared, updateInvoiceImported,
     getCCAllData, linkCCToInvoice,
     getRefundPairs, matchCCRefunds, applyRefundPair, markRefundLogged,
+    getCardGoals, saveCardGoal,
     getSettleSnapshot, saveSettleSnapshot, diffSettleSnapshot, settleEntries,
     getRulesData, linkPlatformToCC,
     importToMonthly, ensureMonthlyPlaceholders,

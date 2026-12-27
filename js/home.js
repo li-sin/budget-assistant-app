@@ -106,7 +106,7 @@ const Home = (() => {
       const [rows, settlement, repayments] = await Promise.all([
         Sheets.getMonthlyData(_year, _month),
         Sheets.getSettlementUpTo(ym),
-        Sheets.getRepayments().catch(() => []),
+        Sheets.getRepayments(),   // 讀不到就整頁顯示錯誤；當成 0 會看起來像沒還過
       ]);
       const monthRepayment = repayments.find(r => r.ym === ym);
       const paid = monthRepayment?.amount || 0;
@@ -161,7 +161,10 @@ const Home = (() => {
     const body = document.getElementById('payment-modal-body');
     const ym   = _payYm();
 
-    const rows      = await Sheets.getMonthlyData(_payYear, _payMonth).catch(() => []);
+    // 讀不到就顯示錯誤，不當成 0（會變成「多還」、結清後全部被刪）
+    let rows;
+    try { rows = await Sheets.getMonthlyData(_payYear, _payMonth); }
+    catch (e) { body.innerHTML = `<div class="empty-state"><span>⚠️</span><p>${e.message}</p></div>`; return; }
     // 月淨值：Bear欠Sin（Sin付的bearShare） - Sin欠Bear（Bear付的sinShare）
     const b2s       = rows.filter(r => r.payer !== '🐨 Bear').reduce((s, r) => s + r.bearShare, 0);
     const s2b       = rows.filter(r => r.payer === '🐨 Bear').reduce((s, r) => s + r.sinShare, 0);
@@ -512,6 +515,7 @@ const Home = (() => {
       Sheets.invalidateMonth(_ym());
       Sheets.invalidateCCStatus();
       _load();
+      if (_isSin()) window.CardGoal?.load();
     });
     document.getElementById('home-import')?.addEventListener('click', () => {
       window.Importer?.open(_year, _month);
@@ -541,6 +545,7 @@ const Home = (() => {
     _buildShell();
     _updateMonthLabel();
     _load();
+    if (_isSin()) window.CardGoal?.load();
   }
 
   return { init, reload: _load, activate, refreshImportBadge: _loadImportBadge };

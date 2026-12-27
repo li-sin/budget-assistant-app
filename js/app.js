@@ -131,6 +131,12 @@ document.addEventListener('DOMContentLoaded', () => {
     tabModules.home.init();
     inited.add('home');
 
+    // 捷徑「大戶看完開BUD」用 ?goal 開啟 → 直接到 ⬇ 當月：記上個月等級＋下載帳單
+    if (new URLSearchParams(location.search).has('goal')) {
+      history.replaceState(null, '', location.pathname);
+      if (email === CONFIG.EMAIL_WHITELIST[0]) Importer.open();
+    }
+
     // 每月固定項目（房租／交通費）：當月第一次開 App 時補建
     //   PWA 無背景排程，只能在開啟時觸發；localStorage 記已檢查月份避免每次開都打 API，
     //   Sheets 端本身幂等，換裝置或清快取重跑也不會重複新增。

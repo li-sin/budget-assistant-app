@@ -1,5 +1,5 @@
 const CONFIG = {
-  APP_VERSION: '3.30.1',
+  APP_VERSION: '3.31.0',
   // 📦 底下的細分類（11/08 新增；12/20 Sin：少用，平常收起，點 📦 才展開）
   CAT_SUB: ['💻', '🔌', '🥄', '🔧'],
   // 紅利折抵算 Sin 的標記（發票備註；帳本公式 sheets.js _invRowFormulas 看它）
@@ -22,6 +22,7 @@ const CONFIG = {
     RULES:      '商店分類規則',
     MANUAL_LINK: '手記配對',  // 先記的手動帳 ↔ 之後到的發票／信用卡：A 類型(inv/cc) B 鍵 C 決定(same/not/reverted) D 手記鍵 E 建立時間
     CUSTODY:    '代管款',
+    CARD_GOAL:  '回饋達標',  // A 月份(刷卡月) B 卡(SPORT/大戶) C 狀態 D 大卡 E 更新時間 F 來源(捷徑/手動)；捷徑由 card-goal-receiver 寫，顯示在 ⬇ 下載／匯入
     SETTLE_SNAP: '結清快照', // 每月結清當下的帳：A 月份 B 拍照時間 C 淨欠款 D 來源 E 明細 JSON [[key,日期,項目,金額,付款人,共用,Bear負擔]]   // 家人放在 Sin 這邊的錢（媽媽禮金）：存入正數、用掉負數，加總＝餘額
   },
   SETTLEMENT_CELL: 'D3',  // 淨額 = B3(Bear欠Sin) - C3(Sin欠Bear)

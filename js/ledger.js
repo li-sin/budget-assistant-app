@@ -730,7 +730,7 @@ const Ledger = (() => {
         // 仿統計 tab 本年模式：平行抓 12 個月（Sheets 層已逐月快取，編輯後只重抓被 invalidate 的月份）
         const all = await Promise.all(
           Array.from({ length: 12 }, (_, i) =>
-            Sheets.getMonthlyData(_year, i + 1).catch(() => [])
+            Sheets.getMonthlyData(_year, i + 1)   // 有一個月讀不到就顯示錯誤，不少算
           )
         );
         _allRows = all.flat();

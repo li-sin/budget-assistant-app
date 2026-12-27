@@ -1407,3 +1407,20 @@ button.badge-imported {
 .goal-cell.due::after, .import-btn.goal-due::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #FF453A; }
 .goal-cell.due::after { top: 6px; right: 6px; }
 .import-btn.goal-due::after { top: 0; right: 0; }
+
+/* ── 刷哪張卡（cardpick.js）── */
+.cardpick-btn { font-size: 16px; padding: 4px 6px; }
+#cardpick-q { width: 100%; margin: 8px 0 10px; }
+.cardpick-line { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cardpick-line > span { flex: 0 0 52px; font-size: 13px; color: var(--text-sub); }
+.cardpick-line .chip-row { margin-bottom: 0; }
+.cardpick-line .field-input { width: 120px; }
+#cardpick-modal .chip { min-height: 32px; }
+#cardpick-ans { font-size: 20px; font-weight: 700; margin: 16px 0 10px; }
+.cardpick-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--divider); border-radius: 10px; }
+.cardpick-row.top { border-color: var(--teal); }
+.cardpick-row small { display: block; font-size: 12px; font-weight: 400; color: var(--text-sub); margin-top: 2px; }
+.cardpick-row em { font-style: normal; font-size: 11px; margin-left: 6px; padding: 2px 6px; border-radius: 6px; background: rgba(255,214,10,0.18); color: #FFD60A; }
+.cardpick-rate { text-align: right; white-space: nowrap; font-size: 17px; font-weight: 600; }
+.cardpick-taghead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider); font-size: 13px; }
+#cardpick-scan { flex: none; white-space: nowrap; }

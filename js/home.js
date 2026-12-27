@@ -459,6 +459,7 @@ const Home = (() => {
         <span id="home-month"></span>
         <button class="month-btn" id="home-next">▶</button>
         ${_isSin() ? `
+        <button class="month-btn cardpick-btn" id="home-cardpick" title="刷哪張卡">💳</button>
         <button class="month-btn import-btn" id="home-import" title="下載 / 匯入">
           ⬇<span class="import-badge" id="home-import-badge"></span>
         </button>` : ''}
@@ -520,6 +521,7 @@ const Home = (() => {
     document.getElementById('home-import')?.addEventListener('click', () => {
       window.Importer?.open(_year, _month);
     });
+    document.getElementById('home-cardpick')?.addEventListener('click', () => window.CardPick?.open());
     document.getElementById('home-settings-btn').addEventListener('click', () => {
       window.Settings?.open();
     });

@@ -429,14 +429,14 @@ const Gmail = (() => {
     const lines   = _mergeContinuationLines(section.split('\n'));
     const SKIP    = ['豐點', '回饋', '折抵', '自扣', '點數'];
     const p = new RegExp(
-      '^(\\d{2}/\\d{2})\\s+(\\d{2}/\\d{2})\\s+(\\d{4})\\s+(?:[A-Z]{1,3}-\\s+)?(.+?)\\s+(-?\\d{1,3}(?:,\\d{3})*)' + TAIL);
+      '^(\\d{2}/\\d{2})\\s+(\\d{2}/\\d{2})\\s+(\\d{4})\\s+(?:([A-Z]{1,3}-)\\s+)?(.+?)\\s+(-?\\d{1,3}(?:,\\d{3})*)' + TAIL);
     const txns = [];
     let matchedSum = 0, paymentSum = 0;
     for (const line of lines) {
       const m = line.match(p);
       if (!m) continue;
-      const shop = m[4].trim();
-      const amt  = parseFloat(m[5].replace(/,/g, ''));
+      const shop = m[5].trim();
+      const amt  = parseFloat(m[6].replace(/,/g, ''));
       // 回饋／折抵有計進「本期金額合計」，所以要進 matchedSum；只有繳款列要扣掉
       matchedSum += amt;
       if (shop.includes('自扣已入帳')) paymentSum += amt;
@@ -444,6 +444,7 @@ const Gmail = (() => {
       txns.push({
         bank: '永豐', txDate: `${year}/${m[1]}`, entryDate: `${year}/${m[2]}`,
         shop, amount: amt, currency: 'TWD',
+        last4: m[3], tag: m[4] || '',   // 店名前的 A-／MA-／N-：不寫進試算表（去重靠店名），給「刷哪張卡」看是不是 Apple Pay
       });
     }
     return { txns, matchedSum, paymentSum };
@@ -562,7 +563,34 @@ const Gmail = (() => {
     return { txns: allTxns, emptyBanks };
   }
 
-  return { fetchInvoicesForMonth, checkForMonth, fetchCCForMonth };
+  // 「刷哪張卡」用：最近 n 期永豐帳單的明細（含卡號末四碼、店名前的標記），只讀不寫試算表
+  async function fetchSinopacTags(n, password, onProgress) {
+    const cfg  = _CC_BANKS.find(b => b.pwdKey === 'sinopac');
+    const data = await _get(`/messages?q=${encodeURIComponent(cfg.q)}&maxResults=${n * 2}`);
+    const txns = [], months = [], failed = [];
+    for (const { id } of data.messages || []) {   // 新的在前
+      if (months.length + failed.length >= n) break;
+      const msg = await _get(`/messages/${id}`);
+      const ym  = _extractYearMonth((msg.payload?.headers || []).find(h => h.name.toLowerCase() === 'subject')?.value || '');
+      const pdf = _findPdfPart(msg.payload?.parts || []);
+      const label = ym && `${ym.year}-${String(ym.month).padStart(2, '0')}`;
+      if (!ym || !pdf || months.includes(label)) continue;
+      onProgress?.(`讀取 ${label} 帳單…`);
+      try {
+        const att = await _get(`/messages/${id}/attachments/${pdf.attachmentId}`);
+        const bytes = Uint8Array.from(atob(att.data.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        const got = _parseSinopac(await _extractPdfText(bytes, password), ym.year).txns;
+        if (!got.length) throw new Error('解析 0 筆');
+        txns.push(...got); months.push(label);
+      } catch (e) {
+        failed.push(e.name === 'PasswordException' ? '永豐帳單密碼沒設或不對（⚙️ 設定）' : `${label} ${e.message}`);
+        if (e.name === 'PasswordException') break;
+      }
+    }
+    return { txns, months, failed };
+  }
+
+  return { fetchInvoicesForMonth, checkForMonth, fetchCCForMonth, fetchSinopacTags };
 })();
 
 window.Gmail = Gmail;

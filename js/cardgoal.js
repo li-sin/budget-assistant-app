@@ -136,7 +136,23 @@ const CardGoal = (() => {
     paint();
   }
 
-  return { show, load, paint, todo, months, range };
+  // 今天刷卡算哪個達標狀態（給「刷哪張卡」預選）。SPORT 看當月，當月還沒紀錄先用上個月的；
+  // 大戶看今天這期帳單適用的兩個月（同 range()：ym/3 起到下下個月 2 日），取高的
+  function current(now = new Date()) {
+    if (!_loaded) return { err: _err || '還沒讀到' };
+    const ms = months(3, now);
+    const sp = ms.slice(0, 2).find(ym => _find(ym, 'SPORT'));
+    const rank = ['沒有', '大戶', '大戶Plus'];
+    const dw = (now.getDate() > CLOSE ? ms.slice(0, 2) : ms.slice(1, 3)).filter(ym => _find(ym, '大戶'))
+      .map(ym => ({ ym, lv: Math.max(0, rank.indexOf(_find(ym, '大戶').status)) })).sort((a, b) => b.lv - a.lv)[0];
+    const from = [
+      sp ? `SPORT ${sp === ms[0] ? '' : '先'}用 ${_mon(sp)} 月紀錄` : 'SPORT 沒有紀錄，先當沒達標',
+      dw ? `大戶用 ${_mon(dw.ym)} 月紀錄` : '大戶沒有紀錄，先當沒有',
+    ].join('；');
+    return { sport: !!sp && _find(sp, 'SPORT').status === '達標', dawho: dw ? dw.lv : 0, from };
+  }
+
+  return { show, load, paint, todo, months, range, current };
 })();
 
 window.CardGoal = CardGoal;

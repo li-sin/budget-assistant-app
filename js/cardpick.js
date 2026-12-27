@@ -1,20 +1,22 @@
 // 「💳 刷哪張卡」：選常去的店 → 五張卡的回饋由高到低（入口在首頁，只有 Sin 看得到）
-// 規則來源（2026-12-27 查官網，2027 上半年）：台新 Richart、永豐大戶／SPORT／Green、永豐一般消費定義、星展 eco（官網只寫到 2026/12/31）
-// 換半年度要重查：改 RULE_FROM／RULE_TO、CHILL_TO 和下面的 SHOPS
+// 官網指定店家、各方案起訖日在 cardrules.js；這裡的 SHOPS 是 Sin 常去、付款方式要特別判斷的店
+// 過了方案的 to：該列自動標「已到期，要重查」，不會再被選為第一名
 // 列的 need＝還要符合什麼才算（帳單標記、店家登記…），有寫的不會被選為第一名
 const CardPick = (() => {
-  const RULE_FROM = new Date(2027, 0, 1), RULE_TO = new Date(2027, 5, 30, 23, 59), CHILL_TO = new Date(2027, 2, 31, 23, 59);
+  const { PLANS, STORES, CHECKED, alive } = CardRules;
+  const RULE_FROM = '2027-01-01';   // 這天以前先用這天的規則試算
+  const WARN_DAYS = 14;             // 到期前幾天開始提醒
   const KEY = 'ba_card_tags';   // 帳單標記掃描結果，只存在這台
   const BILLS = 6;              // 掃最近幾期永豐帳單
   const PAY_TAGS = /^(A|K|C|G)-$/;   // SPORT 官網第六條：明細要顯示 A-/K-/C-/G- 才算指定行動支付
 
-  let _shop = 0, _pay = 0, _q = '', _amt = '350', _busy = false, _msg = '';
+  let _shop = null, _pay = 0, _q = '', _amt = '350', _busy = false, _msg = '';
   let _sport = false, _dawho = 0, _from = '';   // 今天用的達標狀態（可手動改）
 
   const _row = card => (rate, how, need) => ({ card, rate, how, need: need || '' });
   const R = _row('台新 Richart'), S = _row('永豐 SPORT'), D = _row('永豐大戶'), G = _row('永豐 Green'), E = _row('星展 eco');
 
-  // c＝{ sport: true/false, dawho: 0 沒有/1 大戶/2 大戶Plus, chill: Chill刷名單是否還有效, tagged: SPORT 卡在這家店的帳單出現過 A- }
+  // c＝{ sport: true/false, dawho: 0 沒有/1 大戶/2 大戶Plus, day: 'YYYY-MM-DD' 用哪天的規則, chill: Chill刷名單是否還有效, tagged: SPORT 卡在這家店的帳單出現過 A- }
   const dawho  = (c, need) => D([1, 3.5, 5][c.dawho], ['沒升等，只有基本回饋', '大戶等級，直接刷', '大戶Plus 等級，直接刷'][c.dawho], need);
   const sport5 = (c, how, need) => c.sport ? S(5, how, need) : S(1, '運動沒達標，只有基本回饋');
   const sport2 = (c, need) => S(c.sport ? 2 : 1, c.sport ? '有達標，但這樣付沒有 3% 加碼' : '運動沒達標，只有基本回饋', need);
@@ -66,6 +68,64 @@ const CardPick = (() => {
     { name: '醫院', find: '國泰 醫療 看診', re: /醫院|醫療/, pays: ['刷卡'], rows: () => none(0, '醫療費不算一般消費') },
   ];
 
+  // ── 官網指定店家（cardrules.js）──
+  const _plain = { name: '一般店家', find: '', flags: new Set(), plans: [] };
+  function _storeShop(s) {
+    const f = s.flags, conv = f.has('conv'), sm = f.has('small'), tsp = s.plans.some(p => p.tspay);
+    const mine = s.plans.filter(p => PLANS[p.key].card === '台新 Richart');
+    const plans = f.has('food') || f.has('food?') ? [...mine, { key: 'eat', rate: 3.3, need: f.has('food?') ? '要登記為餐廳' : '' }] : mine;
+    const named = key => s.plans.find(p => p.key === key);
+    const base = card => conv ? card(0, '超商不算一般消費') : small(card, '這類店');
+    const rows = (c, p) => {
+      const line = p === 'LINE Pay', easyPay = p === '悠遊付';
+      // Richart：LINE Pay 只有 Chill刷、Pay著刷（2.3%）和有標 line 的店；台新Pay 專屬的店要選台新Pay
+      const can = easyPay ? [] : plans.filter(x => (p === '台新Pay' || !x.tspay) && (!line || x.key === 'chill' || x.line));
+      if (line && !conv) can.push({ key: 'pay', rate: 2.3 });
+      const by = (a, b) => (a.need ? 1 : 0) - (b.need ? 1 : 0) || b.rate - a.rate;
+      const best = can.filter(x => alive(x.key, c.day)).sort(by)[0], gone = can.filter(x => c.day > PLANS[x.key].to).sort(by)[0];
+      const old = gone && (!best || gone.rate > best.rate) ? `；${PLANS[gone.key].name} ${gone.rate}% 已到期` : '';
+      const rich = best ? R(best.rate, `先切「${PLANS[best.key].name}」${best.tspay ? '，用台新Pay 付' : ''}${old}`, best.need)
+        : easyPay ? R(conv ? 0 : 0.3, '悠遊付沒有加碼', '官網沒寫') : conv ? R(0, '超商不回饋') : R(0.3, `不在加碼名單${old}`, gone ? '名單要重查' : '');
+      if (p === '台新Pay') return [rich, ...[S, D, G, E].map(card => card(0, '台新Pay 不適用這張卡，換別的付款方式看'))];
+      const sport = conv || sm ? base(S) : easyPay ? sport2(c, '官網沒寫')
+        : p === 'Apple Pay' ? sport5(c, '用 Apple Pay 付') : named('sport') && !line ? sport5(c, '指定通路，直接刷') : sport2(c);
+      const g = named('green');
+      const green = easyPay ? (conv ? G(4, '規定寫不限通路', '超商沒點名') : G(5, '悠遊付綁 Green 卡付'))
+        : g && !line ? G(g.rate, '綠色通路，直接刷') : conv || sm ? base(G) : green1();
+      return [rich, sport, conv || sm ? base(D) : dawho(c, easyPay ? '官網沒寫' : ''), green, conv ? E(0, '超商可能不回饋', '2027 未公布') : eco(sm ? 0 : 1)];
+    };
+    const notes = [];
+    if (s.plans.some(p => p.key === 'chill')) notes.push('Chill刷要獨立門市或官網；百貨裡的櫃、外送不算。');
+    if (f.has('fx')) notes.push('這裡用台幣結帳算；外幣結帳的比例不同，還可能有約 1.5% 手續費。');
+    return { name: s.name, find: s.find, re: /$^/, pays: [...(tsp ? ['台新Pay'] : []), 'Apple Pay', '刷卡／網購', 'LINE Pay', '悠遊付'], rows, note: notes.join('') };
+  }
+  const STORE_SHOPS = STORES.map(_storeShop);
+  const ALL = [...SHOPS, ...STORE_SHOPS];
+  const PLAIN = { ..._storeShop(_plain), note: '餐廳刷 Richart 好饗刷是 3.3%。超商、全聯、醫院、繳費不能這樣算，請搜那個名字。' };
+
+  // 搜尋：店名開頭 → 店名裡有 → 別名／分類（「飼料」「手搖」也找得到）
+  const _norm = x => x.normalize('NFKC').toLowerCase().replace(/臺/g, '台').replace(/\s+/g, '');
+  function search(q) {
+    const k = _norm(q);
+    if (!k) return SHOPS;
+    const score = s => { const n = _norm(s.name); return n.startsWith(k) ? 0 : n.includes(k) ? 1 : _norm(s.find).includes(k) ? 2 : 9; };
+    return ALL.map(s => ({ s, v: score(s) })).filter(x => x.v < 9).sort((a, b) => a.v - b.v).map(x => x.s);
+  }
+
+  // ── 期限 ──
+  const _ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const _slash = s => s.replace(/-0?/g, '/');
+  // 這一列用到哪個方案（Richart 看「先切〇〇刷」，其他卡一張一個方案）
+  function _planOf(r) {
+    if (r.card === '台新 Richart') { const m = r.how.match(/先切「(.+?)」/); return Object.values(PLANS).find(p => m ? p.name === m[1] : p.name === 'Pay著刷'); }
+    return Object.values(PLANS).find(p => p.card === r.card);
+  }
+  function expiry(day) {
+    const left = p => Math.round((new Date(p.to) - new Date(day)) / 864e5);
+    const list = Object.values(PLANS).filter(p => p.card !== '星展 eco');
+    return { gone: list.filter(p => day > p.to), soon: list.filter(p => day <= p.to && left(p) <= WARN_DAYS) };
+  }
+
   // 單筆估算，沒扣掉這期已經用掉的加碼上限（大戶 400／Plus 1,000、Green 300）
   function _reward(shop, r, a, c) {
     if (shop.reward) return shop.reward(r, a, c);
@@ -75,8 +135,18 @@ const CardPick = (() => {
   }
 
   function rank(shop, pay, amount, c) {
-    return shop.rows(c, pay).map(r => ({ ...r, money: _reward(shop, r, amount, c) }))
+    return shop.rows(c, pay).map(r => {
+      const to = _planOf(r).to;
+      return { ...r, to, need: r.need || (c.day > to ? '已到期，要重查' : '') };
+    }).map(r => ({ ...r, money: _reward(shop, r, amount, c) }))
       .sort((x, y) => (x.need ? 1 : 0) - (y.need ? 1 : 0) || y.money - x.money || y.rate - x.rate);
+  }
+
+  // 同一家店換別的付款方式會更多 → 回傳那個付款方式和最好的卡（只比確定的）
+  function betterPay(shop, pay, amount, c) {
+    const best = p => { const r = rank(shop, p, amount, c)[0]; return r.need || !r.rate ? null : { pay: p, ...r }; };
+    const now = best(pay)?.money || 0;
+    return shop.pays.filter(p => p !== pay).map(best).filter(r => r && r.money > now + 1e-9).sort((a, b) => b.money - a.money)[0] || null;
   }
 
   // ── 帳單標記：只看 SPORT 卡（只有它要 A- 才有加碼），只算有標 tag 的店 ──
@@ -116,8 +186,8 @@ const CardPick = (() => {
   // ── 畫面 ──
   const $ = id => document.getElementById(id);
   const _ctx = () => {
-    const now = new Date();
-    return { sport: _sport, dawho: _dawho, chill: now <= CHILL_TO, tagged: _tagged(_saved(), SHOPS[_shop].name) };
+    const now = _ymd(new Date()), day = now < RULE_FROM ? RULE_FROM : now;
+    return { sport: _sport, dawho: _dawho, day, chill: alive('chill', day), tagged: _tagged(_saved(), _shop.name) };
   };
 
   function _build() {
@@ -130,49 +200,65 @@ const CardPick = (() => {
         <div class="modal-header"><span class="modal-title">💳 刷哪張卡</span><button class="modal-close" id="cardpick-close" aria-label="關閉">✕</button></div>
         <div class="modal-body">
           <div id="cardpick-old" class="goal-msg"></div>
-          <input id="cardpick-q" class="field-input" type="search" placeholder="找店家，例如 Uber、醫院" aria-label="找店家">
+          <input id="cardpick-q" class="field-input" type="search" placeholder="找店家或類別，例如 Nike、手搖、寵物" aria-label="找店家">
           <div id="cardpick-shops" class="chip-row"></div>
           <div id="cardpick-opts"></div>
           <label class="cardpick-line"><span>金額</span><input id="cardpick-amt" class="field-input" type="number" inputmode="numeric" min="1"></label>
           <div id="cardpick-ans"></div>
           <div id="cardpick-list"></div>
           <div id="cardpick-tags"></div>
+          <details id="cardpick-rules" class="goal-msg"></details>
         </div>
       </div>`;
     document.body.appendChild(el);
     $('cardpick-close').addEventListener('click', close);
     el.addEventListener('click', e => { if (e.target === el) close(); });
-    $('cardpick-q').addEventListener('input', e => { _q = e.target.value; _paintShops(); });
+    $('cardpick-q').addEventListener('input', e => { if (!e.isComposing) _search(e.target.value); });
+    $('cardpick-q').addEventListener('compositionend', e => _search(e.target.value));   // 注音選完字才搜
+    $('cardpick-rules').innerHTML = `<summary>回饋規則和期限（${_slash(CHECKED)} 查官網，指定店家 ${STORES.length} 家）</summary>` + Object.values(PLANS).map(p =>
+      `<div class="cardpick-rule"><a href="${p.src}" target="_blank" rel="noopener">${p.card}・${p.name}</a><span>${p.rate}｜${_slash(p.from)}–${_slash(p.to)}</span></div>`).join('');
     $('cardpick-amt').addEventListener('input', e => { _amt = e.target.value; _paintAnswer(); });
   }
 
   const _chips = (label, opts, cur, act) => `<div class="cardpick-line"><span>${label}</span><div class="chip-row">${
     opts.map((o, i) => `<button class="chip${i === cur ? ' active' : ''}" data-act="${act}" data-i="${i}" aria-pressed="${i === cur}">${o}</button>`).join('')}</div></div>`;
 
-  function _paintShops() {
-    const q = _q.trim().toLowerCase();
-    const hit = SHOPS.map((s, i) => ({ s, i })).filter(({ s }) => !q || `${s.name} ${s.find}`.toLowerCase().includes(q));
-    $('cardpick-shops').innerHTML = hit.map(({ s, i }) => `<button class="chip${i === _shop ? ' active' : ''}" data-i="${i}" aria-pressed="${i === _shop}">${s.name}</button>`).join('')
-      || '<span class="goal-msg">還沒有這家店</span>';
-    $('cardpick-shops').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { _shop = +b.dataset.i; _pay = 0; _render(); }));
+  const MAX_CHIPS = 40;
+  // 打字後答案跟著換：目前的店不在結果裡就選第一家；完全找不到就用一般店家算，不留上一家的答案
+  function _search(q) {
+    _q = q;
+    const hit = search(q);
+    if (!hit.includes(_shop)) { _shop = hit[0] || PLAIN; _pay = 0; }
+    _render();
   }
+  function _paintShops() {
+    const hit = search(_q), show = hit.slice(0, MAX_CHIPS), el = $('cardpick-shops');
+    el.innerHTML = show.map((s, i) => `<button class="chip${s === _shop ? ' active' : ''}" data-i="${i}" aria-pressed="${s === _shop}">${_esc(s.name)}</button>`).join('')
+      + (hit.length > MAX_CHIPS ? `<span class="goal-msg">還有 ${hit.length - MAX_CHIPS} 家，再多打幾個字</span>` : '');
+    if (!hit.length) el.textContent = `指定店家裡沒有「${_q.trim()}」，下面先當一般店家算`;
+    el.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => { _shop = show[+b.dataset.i]; _pay = 0; _render(); }));
+  }
+  const _esc = x => x.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
   function _paintAnswer() {
-    const shop = SHOPS[_shop], a = Number(_amt), ok = a > 0;
+    const shop = _shop, a = Number(_amt), ok = a > 0;
     const rows = rank(shop, shop.pays[_pay], ok ? a : 1, _ctx());
     const best = rows[0], win = best.rate > 0 && !best.need;
     const isTop = r => win && !r.need && Math.abs(r.money - best.money) < 1e-9;
     $('cardpick-ans').textContent = win
-      ? `刷 ${rows.filter(isTop).map(r => r.card.replace(/^(台新|永豐) ?/, '')).join(' 或 ')}，${best.rate}%` : '沒有確定有回饋的卡';
+      ? `刷 ${rows.filter(isTop).map(r => r.card.replace(/^(台新|永豐) ?/, '')).join(' 或 ')}，${best.rate}%` : rows.some(r => r.need === '已到期，要重查') ? '規則已到期，要重查' : '沒有確定有回饋的卡';
+    $('cardpick-ans').insertAdjacentHTML('afterbegin', `<small>${_esc(shop.name)}</small>`);
+    const alt = betterPay(shop, shop.pays[_pay], ok ? a : 1, _ctx());
+    if (alt) $('cardpick-ans').insertAdjacentHTML('beforeend', `<small>店家有收${alt.pay}的話更多：刷 ${alt.card}，${alt.rate}%</small>`);
     $('cardpick-list').innerHTML = rows.map(r => `
       <div class="cardpick-row${isTop(r) ? ' top' : ''}">
-        <div><b>${r.card}</b>${r.need ? `<em>${r.need}</em>` : ''}<small>${r.how}</small></div>
+        <div><b>${r.card}</b>${r.need ? `<em>${r.need}</em>` : ''}<small>${r.how}${r.rate > 0 && r.card !== '星展 eco' ? `・到 ${_slash(r.to)}` : ''}</small></div>
         <div class="cardpick-rate">${r.rate}%<small>${ok ? `約 ${Math.floor(r.money + 1e-9).toLocaleString('zh-TW')} 元` : '填金額'}</small></div>
       </div>`).join('') + (shop.note ? `<div class="goal-msg">${shop.note}</div>` : '');
   }
 
   function _paintTags() {
-    const el = $('cardpick-tags'), shop = SHOPS[_shop], saved = _saved();
+    const el = $('cardpick-tags'), shop = _shop, saved = _saved();
     if (!shop.tag) { el.innerHTML = ''; return; }
     let line = '還沒讀過帳單', pick = '';
     if (saved && !saved.sport) { line = '哪張是 SPORT？點末四碼，選一次就好'; pick = saved.cards.map(c => `<button class="chip" data-card="${c}">${c}</button>`).join(''); }
@@ -194,8 +280,11 @@ const CardPick = (() => {
 
   function _render() {
     if (!$('cardpick-modal')) return;
-    const shop = SHOPS[_shop], now = new Date();
-    $('cardpick-old').textContent = now > RULE_TO ? '⚠️ 回饋規則只到 2027/6/30，要重查' : now < RULE_FROM ? '規則從 2027/1/1 起適用' : '';
+    const shop = _shop, now = _ymd(new Date()), ex = expiry(now);
+    $('cardpick-old').textContent = [
+      ex.gone.length ? `⚠️ 已到期，要重查：${ex.gone.map(p => `${p.card} ${p.name}`).join('、')}` : '',
+      ex.soon.length ? `⏰ 快到期：${ex.soon.map(p => `${p.name} ${_slash(p.to)}`).join('、')}` : '',
+      now < RULE_FROM ? '規則從 2027/1/1 起適用' : ''].filter(Boolean).join('　');
     $('cardpick-amt').value = _amt;
     _paintShops();
     $('cardpick-opts').innerHTML = _chips('怎麼付', shop.pays, _pay, 'pay')
@@ -211,7 +300,7 @@ const CardPick = (() => {
 
   async function open() {
     _build();
-    _q = ''; $('cardpick-q').value = '';
+    _q = ''; $('cardpick-q').value = ''; _shop = _shop && SHOPS.includes(_shop) ? _shop : SHOPS[0]; _pay = 0;
     $('cardpick-modal').classList.remove('hidden');
     _from = '讀取回饋達標紀錄…';
     _render();
@@ -223,7 +312,7 @@ const CardPick = (() => {
   }
   function close() { $('cardpick-modal')?.classList.add('hidden'); }
 
-  return { open, close, rank, countTags, SHOPS };
+  return { open, close, rank, betterPay, countTags, search, expiry, SHOPS, STORE_SHOPS, PLAIN };
 })();
 
 window.CardPick = CardPick;

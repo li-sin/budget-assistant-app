@@ -1424,3 +1424,9 @@ button.badge-imported {
 .cardpick-rate { text-align: right; white-space: nowrap; font-size: 17px; font-weight: 600; }
 .cardpick-taghead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider); font-size: 13px; }
 #cardpick-scan { flex: none; white-space: nowrap; }
+#cardpick-ans small { display: block; font-size: 13px; font-weight: 400; color: var(--text-sub); }
+#cardpick-rules { margin-top: 16px; }
+#cardpick-rules summary { cursor: pointer; padding: 6px 0; }
+.cardpick-rule { padding: 6px 0; border-top: 1px solid var(--divider); }
+.cardpick-rule a { color: var(--teal); }
+.cardpick-rule span { display: block; font-size: 12px; }

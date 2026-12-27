@@ -1,4 +1,4 @@
-const CACHE = 'ba-v296';
+const CACHE = 'ba-v297';
 const SHELL = [
   './index.html',
   './css/main.css',
@@ -10,6 +10,7 @@ const SHELL = [
   './js/gmail.js',
   './js/home.js',
   './js/cardgoal.js',
+  './js/cardrules.js',
   './js/cardpick.js',
   './js/ledger.js',
   './js/calc.js',

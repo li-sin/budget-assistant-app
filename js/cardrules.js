@@ -19,7 +19,7 @@ const CardRules = (() => {
   };
 
   // [方案, 回饋 %, 分類（也是搜尋關鍵字）, 店名（用 | 隔開；「店名=別名 別名」）, 特性]
-  // 特性：food 餐廳（好饗刷也算）／food? 不一定登記為餐廳／small 多半走小額支付平台／conv 超商／fx 常用外幣結帳／tspay 要用台新Pay／line LINE Pay 也算
+  // 特性：food 餐廳（好饗刷也算）／food? 不一定登記為餐廳／small 多半走小額支付平台／conv 超商／ezcard 可用悠遊卡／fx 常用外幣結帳／tspay 要用台新Pay／line LINE Pay 也算
   const GYM = '健身工廠|Curves|喬山健康科技=Johnson|Welltivity|Nuli女力APP|摩曼頓|Anytime Fitness|超核心 Hypercore=超核心健身中心|DAZN|台北市運動中心=國民運動中心|新北市運動中心=國民運動中心';
   const LISTS = [
     ['chill', 10, '聚餐 火鍋 燒肉 餐廳', '詹記麻辣火鍋|萬客什鍋|海底撈|屋馬燒肉=屋馬餐廳|茶六燒肉堂|新村站著吃|燒肉政宗|碳佐麻里|雞湯大叔|gonna共樂遊|BRUN 不然|The Antipodean|貳樓|樂子 the Diner', 'food'],
@@ -90,7 +90,7 @@ const CardRules = (() => {
     ['green', 5, '服飾 衣服', 'UNIQLO|H&M|ZARA|GU|GAP|NET'],
     ['green', 5, '有機 保養品 保健 洗髮精', "O'right 歐萊德=oright|AESOP|10/10 hope|Green & Safe|台灣主婦聯盟|里仁|棉花田生機園地|聖德科斯|義美生機|統一生機|綠藤生機|茶籽堂|艾瑪絲 AROMASE|長庚生技|大研生醫|營養師輕食|安永鮮物|野菜村有機生活館|無毒的家|無毒農|健康食彩|直接跟農夫買"],
     ['green', 5, '交通 共享機車 充電 電動車', 'iRent|GoSmart|GoShare|Gogoro Network|Wemo Scooter|LINE GO|TESLA充電=特斯拉|宏碁智通|裕電俥電|全國特急電|特爾電力=TAIL|華城電能EVALUE|SharkParking蝦趴|ZOCHA|BEGIN|源點EVOASIS|eMoving|電電數位'],
-    ['green', 5, '捷運 交通', '臺北捷運=台北捷運|新北捷運|桃園捷運|臺中捷運=台中捷運|高雄捷運'],
+    ['green', 5, '捷運 交通', '臺北捷運=台北捷運|新北捷運|桃園捷運|臺中捷運=台中捷運|高雄捷運', 'ezcard'],
     ['green', 5, '公益 捐款', '荒野保護協會|臺灣寶島淨鄉團|臺灣海洋保育與漁業永續基金會'],
     [null, 0, '超商 便利商店', '萊爾富=hilife|OK超商=okmart', 'conv'],
   ];

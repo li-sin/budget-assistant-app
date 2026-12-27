@@ -33,6 +33,10 @@ const CardPick = (() => {
     : [p === 'Apple Pay' ? sport5(c, '用 Apple Pay 感應') : sport2(c), dawho(c), R(0.3, '不在加碼名單'), green1(), eco(1)];
   const none = (r, how) => [S(0, how), D(0, how), G(0, how), R(0, '還沒查到規定', '官網沒寫'), eco(r)];
 
+  // 用大戶卡的悠遊卡付：回饋算在自動加值那一刻，跟在哪家店嗶卡無關（topup＝用自動加值的每期上限算）
+  const ezcard = c => [{ ...D([0, 3, 5][c.dawho], ['沒升等，自動加值沒有回饋', '用大戶卡的悠遊卡，自動加值每期最多 100 元', '用大戶卡的悠遊卡，自動加值每期最多 500 元'][c.dawho]), topup: true },
+    S(0, '自動加值不算一般消費'), G(0, '自動加值 4% 只給新戶'), R(0, '還沒查到規定', '官網沒寫'), eco(0)];
+
   // re＝對帳單明細店名（NFKC 後）
   const SHOPS = [
     { name: 'Uber Eats', find: '外送 優步 ubereats', re: /優步|優食|UBER/i, tag: true, pays: ['App 內付款'],
@@ -51,13 +55,10 @@ const CardPick = (() => {
     { name: '麥當勞', find: '速食 漢堡', re: /^台灣麥當勞/, pays: ['店內付款'],
       rows: () => [R(3.8, '先切「Pay著刷」，用台新Pay 掃台灣Pay'), small(S, '速食店'), small(D, '速食店'), small(G, '速食店'), eco(0)] },
     { name: '悠遊卡自動加值', find: '公車 捷運 全聯 超商 easycard', re: /自動加值/, pays: ['自動加值'],
-      rows: c => [D([0, 3, 5][c.dawho], ['沒升等就沒有回饋', '每期最多回饋 100 元', '每期最多回饋 500 元'][c.dawho]),
-        S(0, '自動儲值不算一般消費'), G(0, '加值 4% 只給新戶'), R(0, '還沒查到規定', '官網沒寫'), eco(0)],
-      reward: (r, a, c) => r.card === '永豐大戶' ? Math.min(a * r.rate / 100, [0, 100, 500][c.dawho]) : 0,
+      rows: ezcard,
       note: '要用大戶卡那張悠遊卡。' },
-    { name: '全聯', find: '超市 px', re: /^全聯/, pays: ['悠遊付', '刷卡'],
-      rows: (c, p) => { const a = none(1, '不算一般消費'); if (p === '悠遊付') a[2] = G(4, '規定寫不限通路', '全聯沒點名'); return a; },
-      note: '也可以用大戶卡自動加值的悠遊卡付。' },
+    { name: '全聯', find: '超市 px', re: /^全聯/, pays: ['悠遊卡', '悠遊付', '刷卡'],
+      rows: (c, p) => { if (p === '悠遊卡') return ezcard(c); const a = none(1, '不算一般消費'); if (p === '悠遊付') a[2] = G(4, '規定寫不限通路', '全聯沒點名'); return a; }, },
     { name: '遠雄廣場', find: 'ifg 商場', re: /遠雄/, pays: ['悠遊付', 'Apple Pay', '刷卡'], rows: mall },
     { name: '蝦皮', find: 'shopee 網購', re: /蝦皮/, pays: ['網購'], rows: net },
     { name: '酷澎', find: 'coupang 網購', re: /COUPA/i, pays: ['網購'], rows: net },
@@ -76,7 +77,9 @@ const CardPick = (() => {
     const plans = f.has('food') || f.has('food?') ? [...mine, { key: 'eat', rate: 3.3, need: f.has('food?') ? '要登記為餐廳' : '' }] : mine;
     const named = key => s.plans.find(p => p.key === key);
     const base = card => conv ? card(0, '超商不算一般消費') : small(card, '這類店');
+    const ez = conv || f.has('ezcard');
     const rows = (c, p) => {
+      if (p === '悠遊卡') return ezcard(c);
       const line = p === 'LINE Pay', easyPay = p === '悠遊付';
       // Richart：LINE Pay 只有 Chill刷、Pay著刷（2.3%）和有標 line 的店；台新Pay 專屬的店要選台新Pay
       const can = easyPay ? [] : plans.filter(x => (p === '台新Pay' || !x.tspay) && (!line || x.key === 'chill' || x.line));
@@ -97,7 +100,7 @@ const CardPick = (() => {
     const notes = [];
     if (s.plans.some(p => p.key === 'chill')) notes.push('Chill刷要獨立門市或官網；百貨裡的櫃、外送不算。');
     if (f.has('fx')) notes.push('這裡用台幣結帳算；外幣結帳的比例不同，還可能有約 1.5% 手續費。');
-    return { name: s.name, find: s.find, re: /$^/, pays: [...(tsp ? ['台新Pay'] : []), 'Apple Pay', '刷卡／網購', 'LINE Pay', '悠遊付'], rows, note: notes.join('') };
+    return { name: s.name, find: s.find, re: /$^/, pays: [...(tsp ? ['台新Pay'] : []), ...(conv ? ['悠遊卡'] : []), 'Apple Pay', '刷卡／網購', 'LINE Pay', '悠遊付', ...(ez && !conv ? ['悠遊卡'] : [])], rows, note: notes.join('') };
   }
   const STORE_SHOPS = STORES.map(_storeShop);
   const ALL = [...SHOPS, ...STORE_SHOPS];
@@ -127,8 +130,8 @@ const CardPick = (() => {
   }
 
   // 單筆估算，沒扣掉這期已經用掉的加碼上限（大戶 400／Plus 1,000、Green 300）
-  function _reward(shop, r, a, c) {
-    if (shop.reward) return shop.reward(r, a, c);
+  function _reward(r, a, c) {
+    if (r.topup) return Math.min(a * r.rate / 100, [0, 100, 500][c.dawho]);
     if (r.card === '永豐大戶' && r.rate > 1) return a * 0.01 + Math.min(a * (r.rate - 1) / 100, c.dawho === 2 ? 1000 : 400);
     if (r.card === '永豐 Green' && r.rate >= 4) return a * (r.rate - 4) / 100 + Math.min(a * 0.04, 300);
     return a * r.rate / 100;
@@ -138,7 +141,7 @@ const CardPick = (() => {
     return shop.rows(c, pay).map(r => {
       const to = _planOf(r).to;
       return { ...r, to, need: r.need || (c.day > to ? '已到期，要重查' : '') };
-    }).map(r => ({ ...r, money: _reward(shop, r, amount, c) }))
+    }).map(r => ({ ...r, money: _reward(r, amount, c) }))
       .sort((x, y) => (x.need ? 1 : 0) - (y.need ? 1 : 0) || y.money - x.money || y.rate - x.rate);
   }
 
